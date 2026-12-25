@@ -140,10 +140,10 @@ function buildServer(env: Env): McpServer {
 }
 
 export async function handleMcp(request: Request, env: Env): Promise<Response> {
-  const token = env.MCP_AUTH_TOKEN || env.WORKER_TOKEN;
+  const token = env.RETTIWT_API || env.WORKER_TOKEN;
   if (!token) {
     return new Response(
-      JSON.stringify({ error: "server_misconfigured: set MCP_AUTH_TOKEN or WORKER_TOKEN" }),
+      JSON.stringify({ error: "server_misconfigured: set RETTIWT_API" }),
       { status: 500, headers: { "content-type": "application/json" } }
     );
   }

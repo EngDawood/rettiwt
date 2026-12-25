@@ -204,7 +204,7 @@ pre{background:var(--muted);border:1px solid var(--border);border-radius:calc(va
 
         <section class="card" id="loginCard"><div class="card-content">
           <h2 style="margin:0 0 4px;font-size:16px;font-weight:600">Log in</h2>
-          <p class="desc">Enter WORKER_TOKEN. It is kept in this browser session only (sessionStorage).</p>
+          <p class="desc">Enter WORKER_TOKEN (the dashboard password). It is kept in this browser session only (sessionStorage).</p>
           <label class="field" for="token">WORKER_TOKEN</label>
           <div class="row"><input class="grow mono" id="token" type="password" placeholder="••••••••">
           <button class="btn btn-primary" id="login">Log in</button></div>
@@ -236,7 +236,7 @@ pre{background:var(--muted);border:1px solid var(--border);border-radius:calc(va
           <section data-panel="mcp" class="hidden">
             <div class="card"><div class="card-content">
               <h2 style="margin:0 0 4px;font-size:16px;font-weight:600">MCP server</h2>
-              <p class="desc">Streamable HTTP MCP endpoint, authenticated with a bearer token (MCP_AUTH_TOKEN).</p>
+              <p class="desc">Streamable HTTP MCP endpoint, authenticated with a bearer token (RETTIWT_API).</p>
               <pre id="mcpConfig"></pre>
               <p class="desc">Tools: x_accounts_list, x_me, x_user, x_search, x_home_recommended, x_home_followed,
               x_timeline, x_bookmarks, x_dm_inbox, x_post, x_like, x_retweet, x_follow, x_unfollow.
@@ -290,7 +290,7 @@ function show(section) {
 $("nav").onclick = (ev) => { const b = ev.target.closest("[data-section]"); if (b) show(b.dataset.section); };
 $("newAccount").onclick = () => show("add");
 $("mcpConfig").textContent = JSON.stringify({ mcpServers: { rettiwt: {
-  url: location.origin + "/mcp", headers: { Authorization: "Bearer <MCP_AUTH_TOKEN>" } } } }, null, 2);
+  url: location.origin + "/mcp", headers: { Authorization: "Bearer <RETTIWT_API>" } } } }, null, 2);
 fetch("/").then(r => r.json()).then(d => { $("routes").textContent = (d.routes || []).join("\\n"); }).catch(() => {});
 
 async function load() {

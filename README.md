@@ -24,8 +24,7 @@ Design mirrors EngDawood/freecrawl (shadcn neutral tokens, IBM Plex Sans Arabic)
 mcp-worker), tools: `x_accounts_list`, `x_me`, `x_user`, `x_search`,
 `x_home_recommended`, `x_home_followed`, `x_timeline`, `x_bookmarks`,
 `x_dm_inbox`, `x_post`, `x_like`, `x_retweet`, `x_follow`, `x_unfollow`.
-Every tool takes an optional `account` name. Auth: `MCP_AUTH_TOKEN`
-(falls back to `WORKER_TOKEN`), accepted as `Authorization: Bearer <token>`,
+Every tool takes an optional `account` name. Auth: `RETTIWT_API`, accepted as `Authorization: Bearer <token>`,
 `x-api-key`, `api-key`, or `?token=`.
 
 Client config example:
@@ -35,7 +34,7 @@ Client config example:
   "mcpServers": {
     "rettiwt": {
       "url": "https://rettiwt.<your-subdomain>.workers.dev/mcp",
-      "headers": { "Authorization": "Bearer <MCP_AUTH_TOKEN>" }
+      "headers": { "Authorization": "Bearer <RETTIWT_API>" }
     }
   }
 }
@@ -43,37 +42,37 @@ Client config example:
 
 ## Environment variables / secrets
 
-- `WORKER_TOKEN` — protects REST routes and the dashboard API. Required.
-- `MCP_AUTH_TOKEN` — protects `/mcp`; falls back to `WORKER_TOKEN`.
+- `RETTIWT_API` — bearer token controlling the worker: REST + MCP
+  authentication. Required.
+- `WORKER_TOKEN` — dashboard password (falls back to `RETTIWT_API`).
 - `AUTH_TOKEN` + `CT0` — optional X session cookies. If `AUTH_TOKEN` is
   set, it is the MAIN/default account.
-- `RETTIWT_API` — basic Rettiwt api key (base64 cookie string).
 - `RETTIWT_API_KEY`, `RETTIWT_API_KEY_<NAME>` — legacy equivalents; the
   `<NAME>` form defines a named env account.
 
 Account resolution per request (`X-Account` header / `?account=` / MCP
 `account` param): named enabled dashboard account ->
-`RETTIWT_API_KEY_<NAME>` -> default: `AUTH_TOKEN`+`CT0` -> `RETTIWT_API` ->
-`RETTIWT_API_KEY` -> first enabled dashboard account -> guest mode
+`RETTIWT_API_KEY_<NAME>` -> default: `AUTH_TOKEN`+`CT0` -> `RETTIWT_API_KEY` -> first enabled dashboard account -> guest mode
 (user details only; search/home/post need a session).
 
 ## Deploy
 
 ```
 npx wrangler deploy
+npx wrangler secret put RETTIWT_API
 npx wrangler secret put WORKER_TOKEN
-npx wrangler secret put MCP_AUTH_TOKEN
 # optional main account:
 npx wrangler secret put AUTH_TOKEN
 npx wrangler secret put CT0
 # or:
 npx wrangler secret put RETTIWT_API
+npx wrangler secret put WORKER_TOKEN
 ```
 
 ## Security warning
 
 Dashboard tokens are X session credentials stored in KV — anyone with
-`WORKER_TOKEN` can add/replace accounts, and anyone with `MCP_AUTH_TOKEN`
+`RETTIWT_API` can add/replace accounts and call MCP tools; anyone with it
 can act on the accounts (post, like, follow...). Use long random values
 for both, never commit them, and treat a leaked X `auth_token` as a leaked
 password: log out all sessions / change the password to revoke it.

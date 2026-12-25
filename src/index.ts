@@ -1,8 +1,8 @@
 // rettiwt: Rettiwt-API (Rishikant181/Rettiwt-API, MIT) as a Cloudflare Worker.
 // REST routes + /dashboard (account/token management, KV) + /mcp (MCP server).
-// Secrets: WORKER_TOKEN (REST+dashboard), MCP_AUTH_TOKEN (/mcp, falls back to
-// WORKER_TOKEN), AUTH_TOKEN+CT0 (main account), RETTIWT_API / RETTIWT_API_KEY /
-// RETTIWT_API_KEY_<NAME> (base64 X cookies). See README.
+// Secrets: RETTIWT_API = bearer token controlling the worker (REST + MCP),
+// WORKER_TOKEN = dashboard password,
+// AUTH_TOKEN+CT0 = X session of the main account. See README.
 import {
   AccountError,
   Env,
@@ -82,7 +82,8 @@ export default {
       });
     }
     if (path === "/mcp") return handleMcp(req, env);
-    if (!env.WORKER_TOKEN || req.headers.get("authorization") !== `Bearer ${env.WORKER_TOKEN}`) {
+    const adminToken = path.startsWith("/api/accounts") ? (env.WORKER_TOKEN || env.RETTIWT_API) : (env.RETTIWT_API || env.WORKER_TOKEN);
+    if (!adminToken || req.headers.get("authorization") !== `Bearer ${adminToken}`) {
       return json({ error: "unauthorized" }, 401);
     }
 

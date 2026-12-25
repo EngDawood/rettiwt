@@ -1,7 +1,8 @@
 // Account storage + resolution for rettiwt worker.
 // Dashboard accounts live in KV (binding ACCOUNTS, key "accounts", JSON array).
-// Env accounts: AUTH_TOKEN+CT0 (main/default when present), RETTIWT_API,
-// RETTIWT_API_KEY, RETTIWT_API_KEY_<NAME> (legacy multi-account).
+// Secrets: RETTIWT_API = worker admin/bearer token (dashboard, REST, MCP).
+// X account: AUTH_TOKEN+CT0 (main/default when present); dashboard accounts;
+// RETTIWT_API_KEY / RETTIWT_API_KEY_<NAME> legacy X keys.
 import { Rettiwt } from "rettiwt-api";
 
 export interface Env {
@@ -10,7 +11,6 @@ export interface Env {
   AUTH_TOKEN?: string;
   CT0?: string;
   WORKER_TOKEN?: string;
-  MCP_AUTH_TOKEN?: string;
   ACCOUNTS?: KVNamespace;
   [key: string]: unknown;
 }
@@ -89,7 +89,6 @@ export function maskAccount(a: StoredAccount) {
 export function envAccountNames(env: Env): { name: string; source: string }[] {
   const out: { name: string; source: string }[] = [];
   if (env.AUTH_TOKEN) out.push({ name: "main", source: "AUTH_TOKEN" });
-  if (env.RETTIWT_API) out.push({ name: "default", source: "RETTIWT_API" });
   if (env.RETTIWT_API_KEY) out.push({ name: "default", source: "RETTIWT_API_KEY" });
   for (const k of Object.keys(env)) {
     const m = k.match(/^RETTIWT_API_KEY_(.+)$/);
@@ -115,7 +114,7 @@ function fromApiKey(apiKey: string | undefined, label: string): Resolved {
 /**
  * Resolution order:
  *  named: enabled dashboard account -> RETTIWT_API_KEY_<NAME> env
- *  default: AUTH_TOKEN+CT0 -> RETTIWT_API -> RETTIWT_API_KEY
+ *  default: AUTH_TOKEN+CT0 -> RETTIWT_API_KEY
  *           -> first enabled dashboard account -> guest
  */
 export async function resolveAccount(env: Env, name?: string | null): Promise<Resolved> {
@@ -141,7 +140,6 @@ export async function resolveAccount(env: Env, name?: string | null): Promise<Re
       "main"
     );
   }
-  if (env.RETTIWT_API) return fromApiKey(env.RETTIWT_API, "default");
   if (env.RETTIWT_API_KEY) return fromApiKey(env.RETTIWT_API_KEY, "default");
   const first = stored.find((a) => a.enabled);
   if (first) return fromApiKey(first.apiKey, first.name);
