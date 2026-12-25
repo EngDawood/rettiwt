@@ -17,3 +17,8 @@ npx wrangler deploy
 npx wrangler secret put WORKER_TOKEN
 npx wrangler secret put RETTIWT_API_KEY
 ```
+
+## Multiple accounts
+One secret per account: `RETTIWT_API_KEY` (default), `RETTIWT_API_KEY_MUSE`,
+`RETTIWT_API_KEY_WORK`, ... Select per request with header `X-Account: muse`
+or `?account=muse`. `GET /` lists configured account names (never the keys).

@@ -4,8 +4,9 @@
 import { Rettiwt } from "rettiwt-api";
 
 interface Env {
-  RETTIWT_API_KEY?: string;
+  RETTIWT_API_KEY?: string; // default account
   WORKER_TOKEN?: string;
+  [key: string]: string | undefined; // RETTIWT_API_KEY_<NAME> per extra account
 }
 
 const json = (data: unknown, status = 200) =>
@@ -15,7 +16,7 @@ const json = (data: unknown, status = 200) =>
   });
 
 const ROUTES = [
-  "GET  /me",
+  "GET  /me   (select account: X-Account: <name> header or ?account=<name>)",
   "GET  /user/:idOrUsername",
   "GET  /user/:id/about | affiliates | followers | following | highlights | media | replies | subscriptions | timeline",
   "GET  /users/search?q=&count=&cursor=",
@@ -50,13 +51,17 @@ export default {
     const cursor = q.get("cursor") ?? undefined;
 
     if (path === "/") {
-      return json({ ok: true, service: "rettiwt", authenticated: Boolean(env.RETTIWT_API_KEY), routes: ROUTES });
+      const accounts = Object.keys(env).filter((k) => k.startsWith("RETTIWT_API_KEY")).map((k) => k.replace("RETTIWT_API_KEY_?", "").toLowerCase() || "default");
+      return json({ ok: true, service: "rettiwt", accounts, routes: ROUTES });
     }
     if (!env.WORKER_TOKEN || req.headers.get("authorization") !== `Bearer ${env.WORKER_TOKEN}`) {
       return json({ error: "unauthorized" }, 401);
     }
 
-    const r = new Rettiwt(env.RETTIWT_API_KEY ? { apiKey: env.RETTIWT_API_KEY } : undefined);
+    const account = (req.headers.get("x-account") ?? q.get("account") ?? "default").toLowerCase();
+    const apiKey = account === "default" ? env.RETTIWT_API_KEY : env[`RETTIWT_API_KEY_${account.toUpperCase()}`];
+    if (account !== "default" && !apiKey) return json({ error: `unknown account: ${account}` }, 400);
+    const r = new Rettiwt(apiKey ? { apiKey } : undefined);
     const body = async () => (await req.json().catch(() => ({}))) as Record<string, any>;
     const list = (d: { list: unknown[]; next?: string }) => json({ list: d.list.slice(0, count), next: d.next });
     const ok = (v: unknown) => json(typeof v === "boolean" ? { ok: v } : { ok: true, result: v });
