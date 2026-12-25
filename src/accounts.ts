@@ -104,6 +104,34 @@ export async function saveStoredAccounts(env: Env, accounts: StoredAccount[]): P
   await env.ACCOUNTS.put("accounts", JSON.stringify(accounts));
 }
 
+/**
+ * Apply a change to a fresh copy of the accounts. They share one KV value, so
+ * never save a copy read before slow work such as calling X. (KV has no
+ * transactions: two writes at the same instant can still collide.)
+ */
+export async function updateStoredAccounts(
+  env: Env,
+  change: (accounts: StoredAccount[]) => StoredAccount[]
+): Promise<void> {
+  await saveStoredAccounts(env, change(await loadStoredAccounts(env)));
+}
+
+/** Change one account by id; 404 if it no longer exists. */
+export async function patchStoredAccount(
+  env: Env,
+  id: string,
+  patch: Partial<StoredAccount>
+): Promise<StoredAccount> {
+  let updated: StoredAccount | undefined;
+  await updateStoredAccounts(env, (accounts) => {
+    const current = accounts.find((a) => a.id === id);
+    if (!current) throw new AccountError("account not found", 404);
+    updated = { ...current, ...patch, updatedAt: new Date().toISOString() };
+    return accounts.map((a) => (a.id === id ? updated! : a));
+  });
+  return updated!;
+}
+
 export function maskAccount(a: StoredAccount) {
   return {
     id: a.id,
@@ -155,7 +183,7 @@ function fromCookies(input: Parameters<typeof normalizeApiKey>[0], label: string
 
 /**
  * Resolution order:
- *  named: enabled dashboard account -> RETTIWT_API_KEY_<NAME> env
+ *  named: enabled dashboard account -> env account as listed by envAccountNames
  *  default: AUTH_TOKEN+CT0+TWID -> RETTIWT_API_KEY
  *           -> first enabled dashboard account -> guest
  */
@@ -163,7 +191,7 @@ export async function resolveAccount(env: Env, name?: string | null): Promise<Re
   const wanted = name?.trim().toLowerCase();
   const stored = await loadStoredAccounts(env);
 
-  if (wanted && wanted !== "default") {
+  if (wanted) {
     const hit = stored.find(
       (a) => a.name.toLowerCase() === wanted || a.username?.toLowerCase() === wanted
     );
@@ -171,9 +199,10 @@ export async function resolveAccount(env: Env, name?: string | null): Promise<Re
       if (!hit.enabled) throw new AccountError(`account is disabled: ${hit.name}`, 403);
       return fromApiKey(hit.apiKey, hit.name);
     }
-    const envKey = env[`RETTIWT_API_KEY_${wanted.toUpperCase()}`];
-    if (typeof envKey === "string" && envKey) return fromApiKey(envKey, wanted);
-    throw new AccountError(`unknown account: ${wanted}`, 400);
+    const source = envAccountNames(env).find((a) => a.name === wanted)?.source;
+    if (source && source !== "AUTH_TOKEN") return fromApiKey(String(env[source]), wanted);
+    // "main" with AUTH_TOKEN set, and "default", use the default order below.
+    if (!source && wanted !== "default") throw new AccountError(`unknown account: ${wanted}`, 400);
   }
 
   if (env.AUTH_TOKEN) {
@@ -183,6 +212,17 @@ export async function resolveAccount(env: Env, name?: string | null): Promise<Re
   const first = stored.find((a) => a.enabled);
   if (first) return fromApiKey(first.apiKey, first.name);
   return fromApiKey(undefined, "guest");
+}
+
+/**
+ * Home feed page of about `count` posts. Rettiwt's feed methods take no count
+ * although the request behind them does, so add it on the way through.
+ */
+export function homeFeed(r: Rettiwt, feed: "recommended" | "followed", count: number, cursor?: string) {
+  const user = r.user as any;
+  const request = user.request;
+  user.request = (resource: unknown, args: object) => request.call(user, resource, { ...args, count });
+  return r.user[feed](cursor);
 }
 
 /** Try to fetch the account's own username; never throws. */
