@@ -1,13 +1,21 @@
 // rettiwt: Rettiwt-API (Rishikant181/Rettiwt-API, MIT) as a Cloudflare Worker.
-// Secrets: RETTIWT_API_KEY (base64 X cookies; without it guest mode only)
-//          WORKER_TOKEN   (bearer token required on every route except /)
-import { Rettiwt } from "rettiwt-api";
-
-interface Env {
-  RETTIWT_API_KEY?: string; // default account
-  WORKER_TOKEN?: string;
-  [key: string]: string | undefined; // RETTIWT_API_KEY_<NAME> per extra account
-}
+// REST routes + /dashboard (account/token management, KV) + /mcp (MCP server).
+// Secrets: WORKER_TOKEN (REST+dashboard), MCP_AUTH_TOKEN (/mcp, falls back to
+// WORKER_TOKEN), AUTH_TOKEN+CT0 (main account), RETTIWT_API / RETTIWT_API_KEY /
+// RETTIWT_API_KEY_<NAME> (base64 X cookies). See README.
+import {
+  AccountError,
+  Env,
+  envAccountNames,
+  fetchUsername,
+  loadStoredAccounts,
+  maskAccount,
+  normalizeApiKey,
+  resolveAccount,
+  saveStoredAccounts,
+} from "./accounts.js";
+import { DASHBOARD_HTML } from "./dashboard.js";
+import { handleMcp } from "./mcp.js";
 
 const json = (data: unknown, status = 200) =>
   new Response(JSON.stringify(data), {
@@ -51,18 +59,108 @@ export default {
     const cursor = q.get("cursor") ?? undefined;
 
     if (path === "/") {
-      const accounts = Object.keys(env).filter((k) => k.startsWith("RETTIWT_API_KEY")).map((k) => k.replace("RETTIWT_API_KEY_?", "").toLowerCase() || "default");
-      return json({ ok: true, service: "rettiwt", accounts, routes: ROUTES });
+      const stored = await loadStoredAccounts(env).catch(() => []);
+      return json({
+        ok: true,
+        service: "rettiwt",
+        dashboard: "/dashboard",
+        mcp: "/mcp",
+        accounts: {
+          dashboard: stored.map(maskAccount),
+          env: envAccountNames(env),
+          kvConfigured: Boolean(env.ACCOUNTS),
+        },
+        routes: ROUTES,
+      });
     }
+    if (path === "/dashboard" && req.method === "GET") {
+      return new Response(DASHBOARD_HTML, {
+        headers: { "content-type": "text/html; charset=utf-8" },
+      });
+    }
+    if (path === "/mcp") return handleMcp(req, env);
     if (!env.WORKER_TOKEN || req.headers.get("authorization") !== `Bearer ${env.WORKER_TOKEN}`) {
       return json({ error: "unauthorized" }, 401);
     }
 
-    const account = (req.headers.get("x-account") ?? q.get("account") ?? "default").toLowerCase();
-    const apiKey = account === "default" ? env.RETTIWT_API_KEY : env[`RETTIWT_API_KEY_${account.toUpperCase()}`];
-    if (account !== "default" && !apiKey) return json({ error: `unknown account: ${account}` }, 400);
-    const r = new Rettiwt(apiKey ? { apiKey } : undefined);
     const body = async () => (await req.json().catch(() => ({}))) as Record<string, any>;
+
+    // ---- dashboard account management (KV) ----
+    if (path === "/api/accounts" || path.startsWith("/api/accounts/")) {
+      if (!env.ACCOUNTS) {
+        return json(
+          { error: "KV binding ACCOUNTS is not configured; dashboard accounts unavailable (env accounts still work)" },
+          501
+        );
+      }
+      try {
+        const accounts = await loadStoredAccounts(env);
+        if (req.method === "GET" && path === "/api/accounts") {
+          return json({ accounts: accounts.map(maskAccount), envAccounts: envAccountNames(env) });
+        }
+        if (req.method === "POST" && path === "/api/accounts") {
+          const b = await body();
+          const apiKey = normalizeApiKey(b);
+          const fetched = await fetchUsername(apiKey);
+          const now = new Date().toISOString();
+          const account = {
+            id: crypto.randomUUID(),
+            name: (b.name?.trim() || fetched.username || "unnamed") as string,
+            username: fetched.username,
+            apiKey,
+            enabled: true,
+            createdAt: now,
+            updatedAt: now,
+          };
+          accounts.push(account);
+          await saveStoredAccounts(env, accounts);
+          return json({ account: maskAccount(account), fetchError: fetched.error ?? null }, 201);
+        }
+        const idMatch = path.match(/^\/api\/accounts\/([\w-]+)(\/test)?$/);
+        const target = idMatch ? accounts.find((a) => a.id === idMatch[1]) : undefined;
+        if (!target) return json({ error: "account not found" }, 404);
+        if (req.method === "POST" && idMatch![2]) {
+          const fetched = await fetchUsername(target.apiKey);
+          if (fetched.username) {
+            target.username = fetched.username;
+            target.updatedAt = new Date().toISOString();
+            await saveStoredAccounts(env, accounts);
+          }
+          return json({ username: fetched.username ?? null, error: fetched.error ?? null });
+        }
+        if (req.method === "PATCH") {
+          const b = await body();
+          let fetchError: string | null = null;
+          if (typeof b.name === "string" && b.name.trim()) target.name = b.name.trim();
+          if (typeof b.enabled === "boolean") target.enabled = b.enabled;
+          if (b.auth_token || b.api_key) {
+            target.apiKey = normalizeApiKey(b);
+            const fetched = await fetchUsername(target.apiKey);
+            if (fetched.username) target.username = fetched.username;
+            fetchError = fetched.error ?? null;
+          }
+          target.updatedAt = new Date().toISOString();
+          await saveStoredAccounts(env, accounts);
+          return json({ account: maskAccount(target), fetchError });
+        }
+        if (req.method === "DELETE") {
+          await saveStoredAccounts(env, accounts.filter((a) => a.id !== target.id));
+          return json({ ok: true });
+        }
+        return json({ error: "method not allowed" }, 405);
+      } catch (e) {
+        if (e instanceof AccountError) return json({ error: e.message }, e.status);
+        return json({ error: e instanceof Error ? e.message : String(e) }, 502);
+      }
+    }
+
+    let r;
+    try {
+      r = (await resolveAccount(env, req.headers.get("x-account") ?? q.get("account"))).rettiwt;
+    } catch (e) {
+      if (e instanceof AccountError) return json({ error: e.message }, e.status);
+      throw e;
+    }
     const list = (d: { list: unknown[]; next?: string }) => json({ list: d.list.slice(0, count), next: d.next });
     const ok = (v: unknown) => json(typeof v === "boolean" ? { ok: v } : { ok: true, result: v });
 
