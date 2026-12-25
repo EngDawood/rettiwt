@@ -99,6 +99,17 @@ Limits, over MCP and REST:
 }
 ```
 
+## Claude plugin
+
+`plugins/rettiwt-guide` teaches Claude to use these tools well: choosing the
+account, X's limits, checking a post after sending it, and what to do on errors.
+It holds the address of EngDawood's worker; change it in the plugin's
+`references/` and README for your own. In Claude Code:
+
+```
+/plugin install rettiwt-guide --marketplace EngDawood/rettiwt
+```
+
 ## Settings
 
 Variables, in `wrangler.jsonc`:

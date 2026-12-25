@@ -1,0 +1,12 @@
+{
+  "name": "rettiwt",
+  "owner": { "name": "EngDawood", "url": "https://engdawood.com" },
+  "description": "Claude plugin for the rettiwt worker.",
+  "plugins": [
+    {
+      "name": "rettiwt-guide",
+      "source": "./plugins/rettiwt-guide",
+      "description": "Guides Claude in reading and posting on X through the rettiwt worker."
+    }
+  ]
+}
