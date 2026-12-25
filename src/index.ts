@@ -5,8 +5,9 @@ import type { INewTweet, Rettiwt } from "rettiwt-api";
 import {
   AccountError,
   type Env,
+  type Resolved,
   errorMessage,
-  homeFeed,
+  ownProfile,
   publicAccount,
   userId,
   visibleAccounts,
@@ -15,6 +16,8 @@ import {
 import { handleAdmin } from "./admin.js";
 import { authenticate, handleAuth, isManager } from "./auth.js";
 import DASHBOARD_HTML from "./dashboard.html";
+import { homeFeed } from "./feed.js";
+import { readPost } from "./fxembed.js";
 import { handleMcp } from "./mcp.js";
 import { createPost, schedulePost, searchFilter } from "./posts.js";
 
@@ -46,7 +49,8 @@ const ROUTES = [
   "GET  /likes?count=&cursor=  /lists?count=&cursor=",
   "POST /follow/:userId  /unfollow/:userId  /remove-follower/:userId",
   "POST /profile {..}  /profile/image {base64}  /profile/banner {base64}",
-  "GET  /tweet/:id  /tweet/:id/replies?cursor=  /tweet/:id/history",
+  "GET  /tweet/:id?translate=ar   (translate: any language code)",
+  "GET  /tweet/:id/replies?cursor=  /tweet/:id/history",
   "GET  /tweet/:id/likers?count=&cursor=  /tweet/:id/retweeters?count=&cursor=",
   "GET  /search?q=&count=&cursor=   filters: from, to, mentions, hashtags (comma lists), since, until, lang, min_likes, min_retweets, min_replies, top=1, links=1, original=1",
   "POST /post {text, replyTo?, quote?, media?: [{id}]}  /schedule {text, scheduleFor (ISO date), quote?, media?}",
@@ -86,7 +90,14 @@ function dashboard(): Response {
 }
 
 /** The X routes; undefined when nothing matches. */
-async function handleX(req: Request, url: URL, path: string, r: Rettiwt): Promise<Response | undefined> {
+async function handleX(
+  req: Request,
+  url: URL,
+  path: string,
+  env: Env,
+  r: Rettiwt,
+  account: Resolved
+): Promise<Response | undefined> {
   const q = url.searchParams;
   const count = Math.min(Number(q.get("count") ?? 20) || 20, 100);
   const cursor = q.get("cursor") ?? undefined;
@@ -97,7 +108,7 @@ async function handleX(req: Request, url: URL, path: string, r: Rettiwt): Promis
   let m: RegExpMatchArray | null;
 
   // ---- users ----
-  if (req.method === "GET" && path === "/me") return json(await r.user.details());
+  if (req.method === "GET" && path === "/me") return json(await ownProfile(r, account.username));
   if (req.method === "GET" && (m = path.match(/^\/user\/([\w]+)$/))) return json(await r.user.details(m[1]));
   if (req.method === "GET" && (m = path.match(/^\/user\/([\w]+)\/(about|affiliates|followers|following|highlights|media|replies|subscriptions|timeline)$/))) {
     const [, id, kind] = m;
@@ -110,8 +121,8 @@ async function handleX(req: Request, url: URL, path: string, r: Rettiwt): Promis
     return list(await r.user.search(term, count, cursor));
   }
   if (req.method === "GET" && path === "/users/suggestions") return list(await r.user.suggestions());
-  if (req.method === "GET" && path === "/home/recommended") return list(await homeFeed(r, "recommended", count, cursor));
-  if (req.method === "GET" && path === "/home/followed") return list(await homeFeed(r, "followed", count, cursor));
+  if (req.method === "GET" && path === "/home/recommended") return list(await homeFeed(env, account, r, "recommended", count, cursor));
+  if (req.method === "GET" && path === "/home/followed") return list(await homeFeed(env, account, r, "followed", count, cursor));
   if (req.method === "GET" && path === "/bookmarks") return list(await r.user.bookmarks(count, cursor));
   if (req.method === "GET" && path === "/bookmark-folders") return list(await r.user.bookmarkFolders(cursor));
   if (req.method === "GET" && (m = path.match(/^\/bookmark-folders\/([\w-]+)\/tweets$/)))
@@ -127,7 +138,6 @@ async function handleX(req: Request, url: URL, path: string, r: Rettiwt): Promis
   if (req.method === "POST" && path === "/profile/banner") return ok(await r.user.updateProfileBanner((await body()).base64));
 
   // ---- tweets ----
-  if (req.method === "GET" && (m = path.match(/^\/tweet\/(\d+)$/))) return json(await r.tweet.details(m[1]));
   if (req.method === "GET" && (m = path.match(/^\/tweet\/(\d+)\/replies$/))) return list(await r.tweet.replies(m[1], cursor));
   if (req.method === "GET" && (m = path.match(/^\/tweet\/(\d+)\/history$/))) return json(await r.tweet.history(m[1]));
   if (req.method === "GET" && (m = path.match(/^\/tweet\/(\d+)\/(likers|retweeters)$/)))
@@ -209,8 +219,14 @@ async function handle(req: Request, env: Env, ctx: ExecutionContext): Promise<Re
   }
 
   const account = req.headers.get("x-account") ?? url.searchParams.get("account");
-  return withAccount(env, ctx, principal, account, routeLabel(req.method, path), async (r) => {
-    const res = await handleX(req, url, path, r);
+  const label = routeLabel(req.method, path);
+  const post = req.method === "GET" && path.match(/^\/tweet\/(\d+)$/);
+  if (post) {
+    return json(await readPost(env, post[1], url.searchParams.get("translate"), () =>
+      withAccount(env, ctx, principal, account, label, (r) => r.tweet.details(post[1]))));
+  }
+  return withAccount(env, ctx, principal, account, label, async (r, resolved) => {
+    const res = await handleX(req, url, path, env, r, resolved);
     if (!res) throw new AccountError("not found; see GET /api for the routes", 404);
     return res;
   });

@@ -6,15 +6,18 @@ import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/
 import { z } from "zod";
 import {
   type Env,
+  type Resolved,
   envAccountNames,
   errorMessage,
-  homeFeed,
+  ownProfile,
   publicAccount,
   userId,
   visibleAccounts,
   withAccount,
 } from "./accounts.js";
 import type { Principal } from "./auth.js";
+import { homeFeed } from "./feed.js";
+import { readPost } from "./fxembed.js";
 import { createPost, schedulePost, searchFilter } from "./posts.js";
 
 const accountParam = z
@@ -36,6 +39,14 @@ function text(data: unknown) {
   };
 }
 
+async function respond(run: () => Promise<unknown>) {
+  try {
+    return text(await run());
+  } catch (e) {
+    return { content: [{ type: "text" as const, text: errorMessage(e) }], isError: true };
+  }
+}
+
 function buildServer(env: Env, ctx: ExecutionContext, principal: Principal): McpServer {
   const server = new McpServer({ name: "rettiwt", version: "1.0.0" });
 
@@ -43,7 +54,7 @@ function buildServer(env: Env, ctx: ExecutionContext, principal: Principal): Mcp
     name: string,
     description: string,
     schema: Record<string, z.ZodTypeAny>,
-    fn: (args: any, r: any) => Promise<unknown>,
+    fn: (args: any, r: any, account: Resolved) => Promise<unknown>,
     write = false,
     destructive = false
   ) => {
@@ -52,18 +63,9 @@ function buildServer(env: Env, ctx: ExecutionContext, principal: Principal): Mcp
       description,
       schema,
       { readOnlyHint: !write, destructiveHint: destructive, openWorldHint: true },
-      async (args: any) => {
-        try {
-          return text(await withAccount(env, ctx, principal, args?.account, `mcp ${name}`, (r) => fn(args, r)));
-        } catch (e) {
-          return {
-            content: [
-              { type: "text" as const, text: errorMessage(e) },
-            ],
-            isError: true,
-          };
-        }
-      }
+      (args: any) =>
+        respond(() =>
+          withAccount(env, ctx, principal, args?.account, `mcp ${name}`, (r, account) => fn(args, r, account)))
     );
   };
 
@@ -82,7 +84,7 @@ function buildServer(env: Env, ctx: ExecutionContext, principal: Principal): Mcp
   );
 
   tool("x_me", "Get the logged-in account's own profile.", { account: accountParam },
-    (_a, r) => r.user.details());
+    (_a, r, { username }) => ownProfile(r, username));
   tool("x_user", "Get an X user profile by username or id.",
     { account: accountParam, username: z.string().describe("Username or numeric id") },
     (a, r) => r.user.details(a.username));
@@ -106,18 +108,30 @@ function buildServer(env: Env, ctx: ExecutionContext, principal: Principal): Mcp
     },
     async ({ query, account: _, count, cursor, ...filters }, r) =>
       listOf(await r.tweet.search(searchFilter({ ...filters, q: query }), count ?? 20, cursor)));
-  tool("x_post_details", "Get one post by id.",
-    { account: accountParam, tweet_id: z.string() },
-    (a, r) => r.tweet.details(a.tweet_id));
+  server.tool(
+    "x_post_details",
+    "Get one post by id, optionally with a translation of it and of the post it quotes. " +
+      'source: "fxembed" in the result means X refused the account and a public copy was used.',
+    {
+      account: accountParam,
+      tweet_id: z.string(),
+      translate_to: z.string().optional().describe("Language code to translate to, e.g. ar"),
+    },
+    { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
+    (a) =>
+      respond(() =>
+        readPost(env, a.tweet_id, a.translate_to, () =>
+          withAccount(env, ctx, principal, a.account, "mcp x_post_details", (r) => r.tweet.details(a.tweet_id))))
+  );
   tool("x_post_replies", "Replies to a post.",
     { account: accountParam, tweet_id: z.string(), cursor: cursorParam },
     async (a, r) => listOf(await r.tweet.replies(a.tweet_id, a.cursor)));
   tool("x_home_recommended", "Home timeline, For You feed of the account.",
     { account: accountParam, count: countParam, cursor: cursorParam },
-    async (a, r) => listOf(await homeFeed(r, "recommended", a.count ?? 20, a.cursor)));
+    async (a, r, account) => listOf(await homeFeed(env, account, r, "recommended", a.count ?? 20, a.cursor)));
   tool("x_home_followed", "Home timeline, Following feed of the account.",
     { account: accountParam, count: countParam, cursor: cursorParam },
-    async (a, r) => listOf(await homeFeed(r, "followed", a.count ?? 20, a.cursor)));
+    async (a, r, account) => listOf(await homeFeed(env, account, r, "followed", a.count ?? 20, a.cursor)));
   tool("x_timeline", "A user's posts.",
     { account: accountParam, user_id: userParam, count: countParam, cursor: cursorParam },
     async (a, r) => listOf(await r.user.timeline(await userId(r, a.user_id), a.count ?? 20, a.cursor)));

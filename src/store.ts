@@ -55,6 +55,7 @@ const CODES_PER_HOUR = 10;
 const CODES_PER_IP = 3; // per CODE_TTL
 const SESSION_TTL = 7 * DAY;
 const USAGE_DAYS = 90;
+const FEED_PAGE_TTL = 15 * MINUTE;
 
 const SEALED = "enc:v1:";
 const UNREADABLE = "The saved tokens cannot be decrypted: ENCRYPTION_KEY was changed or removed. Replace the tokens.";
@@ -120,6 +121,8 @@ export class Store extends DurableObject<Env> {
         attempts INTEGER NOT NULL, created_at INTEGER NOT NULL)`);
       this.run(`CREATE TABLE IF NOT EXISTS sessions (
         token_hash TEXT PRIMARY KEY, subject TEXT NOT NULL, expires_at INTEGER NOT NULL)`);
+      this.run(`CREATE TABLE IF NOT EXISTS feed_pages (
+        id TEXT PRIMARY KEY, owner TEXT NOT NULL, page TEXT NOT NULL, created_at INTEGER NOT NULL)`);
       this.run(`CREATE TABLE IF NOT EXISTS meta (name TEXT PRIMARY KEY, value TEXT NOT NULL)`);
       await this.importFromKv();
       await this.sealStored();
@@ -427,5 +430,22 @@ export class Store extends DurableObject<Env> {
 
   async endSession(token: string): Promise<void> {
     this.run("DELETE FROM sessions WHERE token_hash = ?", await sha256(token));
+  }
+
+  // ---- home feed pages, see feed.ts ----
+
+  async saveFeedPage(owner: string, page: string): Promise<string> {
+    const id = crypto.randomUUID();
+    this.run("DELETE FROM feed_pages WHERE created_at < ?", Date.now() - FEED_PAGE_TTL);
+    this.run("INSERT INTO feed_pages (id, owner, page, created_at) VALUES (?, ?, ?, ?)", id, owner, page, Date.now());
+    return id;
+  }
+
+  async feedPage(id: string, owner: string): Promise<string | null> {
+    const [row] = this.run(
+      "SELECT page FROM feed_pages WHERE id = ? AND owner = ? AND created_at >= ?",
+      id, owner, Date.now() - FEED_PAGE_TTL
+    );
+    return row?.page ?? null;
   }
 }

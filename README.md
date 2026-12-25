@@ -5,7 +5,8 @@ REST routes, an MCP server, and a dashboard for managing X accounts, API keys
 and usage. Search, home feeds, posting and scheduling, likes, retweets,
 bookmarks, follows, DMs, lists, profile updates.
 Full REST route list at `GET /api`. `count` is what X is asked for; it may
-return more or fewer.
+return more or fewer. X ignores it on the home feeds, so there the worker keeps
+the rest of the page for 15 minutes and `next` continues in it.
 
 ## Tokens
 
@@ -68,7 +69,20 @@ username or id. Without one:
 - Write: `x_post`, `x_schedule_post`, `x_delete_post`, `x_like`, `x_unlike`,
   `x_retweet`, `x_unretweet`, `x_bookmark`, `x_follow`, `x_unfollow`
 
-Limits when posting, over MCP and REST:
+### Reading a post
+
+`GET /tweet/:id?translate=ar`, or `translate_to` in `x_post_details`, adds
+`translation` `{text, from, to}` to the post and to the post it quotes. It is
+`null` when there is nothing to translate; `translationError` says why a
+translation failed.
+
+When X refuses the account, a public copy of the post is returned instead, with
+`"source": "fxembed"` (for a reply, without `conversationId`). Both use [FxEmbed](https://docs.fxembed.com), which gets
+the id of the post but nothing about the account.
+
+### Posting
+
+Limits, over MCP and REST:
 
 - Posts over 280 characters need X Premium. X's refusal is returned as an error.
 - A scheduled quote can have 256 characters, because the quoted post is added
@@ -93,6 +107,9 @@ Variables, in `wrangler.jsonc`:
   in. Without it, the dashboard password is `WORKER_TOKEN`.
 - `LOGIN_FROM`: sender of the codes, on a domain enabled for Cloudflare Email
   Sending.
+
+- `FXEMBED_API`: address of the FxEmbed API, or of your own copy of it. Remove
+  it to turn translation and the backup reads off.
 
 Secrets:
 

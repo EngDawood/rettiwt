@@ -20,6 +20,8 @@ export interface Env {
   ACCOUNTS?: KVNamespace;
   STORE: DurableObjectNamespace<Store>;
   EMAIL?: SendEmail;
+  /** FxEmbed API used for translation and backup reads; off when not set. */
+  FXEMBED_API?: string;
   [key: string]: unknown;
 }
 
@@ -121,6 +123,9 @@ export interface Resolved {
   label: string;
   /** Store id, or "env:<name>" / "guest". */
   accountId: string;
+  username?: string | null;
+  /** Set by a call that was answered without asking X, so it is not counted. */
+  skippedX?: boolean;
 }
 
 function resolved(input: Parameters<typeof normalizeApiKey>[0], label: string, accountId: string): Resolved {
@@ -134,7 +139,7 @@ function resolved(input: Parameters<typeof normalizeApiKey>[0], label: string, a
 
 function fromStored(a: StoredAccount): Resolved {
   if (!a.apiKey) throw new AccountError(`account "${a.name}": ${a.lastError}`, 502);
-  return resolved({ api_key: a.apiKey }, a.name, a.id);
+  return { ...resolved({ api_key: a.apiKey }, a.name, a.id), username: a.username };
 }
 
 /** Stored accounts the caller may use; for an API key in its own order. */
@@ -204,9 +209,10 @@ export async function withAccount<T>(
   principal: Principal,
   account: string | null | undefined,
   route: string,
-  call: (r: Rettiwt) => Promise<T>
+  call: (r: Rettiwt, account: Resolved) => Promise<T>
 ): Promise<T> {
-  const { rettiwt, label, accountId } = await resolveAccount(env, principal, account);
+  const resolvedAccount = await resolveAccount(env, principal, account);
+  const { rettiwt, label, accountId } = resolvedAccount;
   const record = (ok: boolean, session?: UsageEvent["session"]) =>
     ctx.waitUntil(
       Promise.resolve(
@@ -214,8 +220,8 @@ export async function withAccount<T>(
       ).catch((e) => console.error("usage not recorded:", e))
     );
   try {
-    const result = await call(rettiwt);
-    record(true, { ok: true });
+    const result = await call(rettiwt, resolvedAccount);
+    if (!resolvedAccount.skippedX) record(true, { ok: true });
     return result;
   } catch (e) {
     if (e instanceof AccountError) throw e; // refused before reaching X
@@ -230,15 +236,22 @@ export async function withAccount<T>(
 }
 
 /**
- * Home feed page of about `count` posts. Rettiwt's feed methods take no count
- * although the request behind them does, so add it on the way through.
+ * The account's own profile. X at times refuses the lookup by id for a while,
+ * when the one by username still works; it checks the session just the same.
  */
-export function homeFeed(r: Rettiwt, feed: "recommended" | "followed", count: number, cursor?: string) {
-  const user = r.user as any;
-  const request = user.request;
-  user.request = (resource: unknown, args: object) => request.call(user, resource, { ...args, count });
-  return r.user[feed](cursor);
+export async function ownProfile(r: Rettiwt, username?: string | null) {
+  try {
+    return await r.user.details();
+  } catch (e) {
+    if (!username || sessionProblem(e) || (e as { status?: number })?.status === 429) throw e;
+    const profile = await r.user.details(username);
+    // The username may belong to someone else by now.
+    if (!profile || profile.id !== ownId(r)) throw e;
+    return profile;
+  }
 }
+
+const ownId = (r: Rettiwt) => (r.user as unknown as { config: { userId?: string } }).config.userId;
 
 /** Numeric id of a user given by id or username, for calls that only take ids. */
 export async function userId(r: Rettiwt, user: string): Promise<string> {
@@ -250,12 +263,13 @@ export async function userId(r: Rettiwt, user: string): Promise<string> {
 
 /** Ask X who the account is; never throws. */
 export async function checkAccount(
-  apiKey: string
+  apiKey: string,
+  username?: string | null
 ): Promise<{ username?: string; status: "unknown" | "ok" | "failed"; error: string | null }> {
   try {
     const r = createRettiwt(normalizeApiKey({ api_key: apiKey }));
     const me = await Promise.race([
-      r.user.details(),
+      ownProfile(r, username),
       new Promise<never>((_, reject) =>
         setTimeout(() => reject(new Error("timeout fetching account name")), 20000)
       ),
