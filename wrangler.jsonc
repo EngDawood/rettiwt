@@ -1,1 +1,21 @@
-{"name":"rettiwt","main":"src/index.ts","compatibility_date":"2025-01-01","compatibility_flags":["nodejs_compat"],"alias":{"@xdevplatform/chat-xdk":"./src/stubs/chat-xdk.js","form-data":"./src/stubs/form-data.js"},"kv_namespaces":[{"binding":"ACCOUNTS"}]}
+{
+  "name": "rettiwt",
+  "main": "src/index.ts",
+  "compatibility_date": "2025-01-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "alias": {
+    "@xdevplatform/chat-xdk": "./src/stubs/chat-xdk.js",
+    "form-data": "./src/stubs/form-data.js"
+  },
+  // Only read once, to import accounts saved before the Store existed.
+  "kv_namespaces": [{ "binding": "ACCOUNTS" }],
+  "durable_objects": { "bindings": [{ "name": "STORE", "class_name": "Store" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Store"] }],
+  "send_email": [{ "name": "EMAIL" }],
+  "vars": {
+    // Dashboard login codes go here. Remove it to log in with WORKER_TOKEN instead.
+    "ADMIN_EMAIL": "rettiwt@engdawood.com",
+    // Any address on a domain enabled for Cloudflare Email Sending.
+    "LOGIN_FROM": "login@engdawood.com"
+  }
+}

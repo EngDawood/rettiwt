@@ -1,9 +1,10 @@
-// Account storage + resolution for rettiwt worker.
-// Dashboard accounts live in KV (binding ACCOUNTS, key "accounts", JSON array).
-// Secrets: RETTIWT_API = worker admin/bearer token (dashboard, REST, MCP).
-// X account: AUTH_TOKEN+CT0+TWID (main/default when present); dashboard accounts;
-// RETTIWT_API_KEY / RETTIWT_API_KEY_<NAME> legacy X keys.
+// X accounts: cookie handling, choosing the account of a request, running calls.
+// Accounts live in the Store (see store.ts). Accounts can also come from secrets:
+// AUTH_TOKEN+CT0+TWID (main/default when present), RETTIWT_API_KEY and
+// RETTIWT_API_KEY_<NAME>; only the master token can use those.
 import { Rettiwt } from "rettiwt-api";
+import type { Principal } from "./auth.js";
+import type { Store, StoredAccount, UsageEvent } from "./store.js";
 
 export interface Env {
   RETTIWT_API?: string;
@@ -12,19 +13,17 @@ export interface Env {
   CT0?: string;
   TWID?: string;
   WORKER_TOKEN?: string;
+  ADMIN_EMAIL?: string;
+  LOGIN_FROM?: string;
+  /** Encrypts X cookies and API keys in the Store. */
+  ENCRYPTION_KEY?: string;
   ACCOUNTS?: KVNamespace;
+  STORE: DurableObjectNamespace<Store>;
+  EMAIL?: SendEmail;
   [key: string]: unknown;
 }
 
-export interface StoredAccount {
-  id: string;
-  name: string;
-  username?: string;
-  apiKey: string; // base64 cookie string, never sent to clients
-  enabled: boolean;
-  createdAt: string;
-  updatedAt: string;
-}
+export const store = (env: Env) => env.STORE.getByName("main");
 
 export class AccountError extends Error {
   status: number;
@@ -35,7 +34,7 @@ export class AccountError extends Error {
 }
 
 /** Parse a cookie header string; values may themselves contain "=". */
-function parseCookies(raw: string): Record<string, string> {
+export function parseCookies(raw: string): Record<string, string> {
   const out: Record<string, string> = {};
   for (const part of raw.split(";")) {
     const i = part.indexOf("=");
@@ -87,62 +86,19 @@ export function normalizeApiKey(input: {
   return btoa(`auth_token=${auth};ct0=${csrf};twid=u%3D${userId};`);
 }
 
-export async function loadStoredAccounts(env: Env): Promise<StoredAccount[]> {
-  if (!env.ACCOUNTS) return [];
-  const raw = await env.ACCOUNTS.get("accounts");
-  if (!raw) return [];
+/** The cookies inside an apiKey, for showing them to the account's owner. */
+export function readApiKey(apiKey: string): { auth_token?: string; ct0?: string; twid?: string } {
   try {
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
+    const { auth_token, ct0, twid } = parseCookies(atob(apiKey));
+    return { auth_token, ct0, twid };
   } catch {
-    return [];
+    return {};
   }
 }
 
-export async function saveStoredAccounts(env: Env, accounts: StoredAccount[]): Promise<void> {
-  if (!env.ACCOUNTS) throw new AccountError("KV binding ACCOUNTS is not configured", 501);
-  await env.ACCOUNTS.put("accounts", JSON.stringify(accounts));
-}
-
-/**
- * Apply a change to a fresh copy of the accounts. They share one KV value, so
- * never save a copy read before slow work such as calling X. (KV has no
- * transactions: two writes at the same instant can still collide.)
- */
-export async function updateStoredAccounts(
-  env: Env,
-  change: (accounts: StoredAccount[]) => StoredAccount[]
-): Promise<void> {
-  await saveStoredAccounts(env, change(await loadStoredAccounts(env)));
-}
-
-/** Change one account by id; 404 if it no longer exists. */
-export async function patchStoredAccount(
-  env: Env,
-  id: string,
-  patch: Partial<StoredAccount>
-): Promise<StoredAccount> {
-  let updated: StoredAccount | undefined;
-  await updateStoredAccounts(env, (accounts) => {
-    const current = accounts.find((a) => a.id === id);
-    if (!current) throw new AccountError("account not found", 404);
-    updated = { ...current, ...patch, updatedAt: new Date().toISOString() };
-    return accounts.map((a) => (a.id === id ? updated! : a));
-  });
-  return updated!;
-}
-
-export function maskAccount(a: StoredAccount) {
-  return {
-    id: a.id,
-    name: a.name,
-    username: a.username ?? null,
-    enabled: a.enabled,
-    hasToken: Boolean(a.apiKey),
-    createdAt: a.createdAt,
-    updatedAt: a.updatedAt,
-    source: "dashboard" as const,
-  };
+/** Account as shown to API callers: never its cookies. */
+export function publicAccount({ apiKey: _, ...account }: StoredAccount) {
+  return account;
 }
 
 /** Env-configured accounts, names only (never values). */
@@ -157,61 +113,120 @@ export function envAccountNames(env: Env): { name: string; source: string }[] {
   return out;
 }
 
+/** Random 404s from X are retried, as rettiwt recommends; its default is not to. */
+const createRettiwt = (apiKey?: string) => new Rettiwt({ apiKey, maxRetries: 3, timeout: 30_000 });
+
 export interface Resolved {
   rettiwt: Rettiwt;
   label: string;
-  authenticated: boolean;
+  /** Store id, or "env:<name>" / "guest". */
+  accountId: string;
 }
 
-function fromApiKey(key: string | undefined, label: string): Resolved {
-  if (!key) return { rettiwt: new Rettiwt(), label, authenticated: false };
-  return fromCookies({ api_key: key }, label);
-}
-
-function fromCookies(input: Parameters<typeof normalizeApiKey>[0], label: string): Resolved {
+function resolved(input: Parameters<typeof normalizeApiKey>[0], label: string, accountId: string): Resolved {
   try {
-    return {
-      rettiwt: new Rettiwt({ apiKey: normalizeApiKey(input) }),
-      label,
-      authenticated: true,
-    };
+    return { rettiwt: createRettiwt(normalizeApiKey(input)), label, accountId };
   } catch (e) {
     if (e instanceof AccountError) throw new AccountError(`account "${label}": ${e.message}`, e.status);
     throw e;
   }
 }
 
+function fromStored(a: StoredAccount): Resolved {
+  if (!a.apiKey) throw new AccountError(`account "${a.name}": ${a.lastError}`, 502);
+  return resolved({ api_key: a.apiKey }, a.name, a.id);
+}
+
+/** Stored accounts the caller may use; for an API key in its own order. */
+export async function visibleAccounts(env: Env, principal: Principal): Promise<StoredAccount[]> {
+  const all = await store(env).accounts();
+  if (principal.kind === "admin") return all;
+  return principal.accountIds.flatMap((id) => all.find((a) => a.id === id) ?? []);
+}
+
 /**
  * Resolution order:
- *  named: enabled dashboard account -> env account as listed by envAccountNames
- *  default: AUTH_TOKEN+CT0+TWID -> RETTIWT_API_KEY
- *           -> first enabled dashboard account -> guest
+ *  named: stored account by name, username or id -> env account as listed by envAccountNames
+ *  default: AUTH_TOKEN+CT0+TWID -> RETTIWT_API_KEY -> first enabled stored account -> guest
+ * An API key only ever reaches the accounts assigned to it.
  */
-export async function resolveAccount(env: Env, name?: string | null): Promise<Resolved> {
+export async function resolveAccount(env: Env, principal: Principal, name?: string | null): Promise<Resolved> {
   const wanted = name?.trim().toLowerCase();
-  const stored = await loadStoredAccounts(env);
+  const accounts = await visibleAccounts(env, principal);
+  const isKey = principal.kind === "key";
 
   if (wanted) {
-    const hit = stored.find(
-      (a) => a.name.toLowerCase() === wanted || a.username?.toLowerCase() === wanted
+    const hit = accounts.find(
+      (a) => a.name.toLowerCase() === wanted || a.username?.toLowerCase() === wanted || a.id === wanted
     );
     if (hit) {
       if (!hit.enabled) throw new AccountError(`account is disabled: ${hit.name}`, 403);
-      return fromApiKey(hit.apiKey, hit.name);
+      return fromStored(hit);
     }
+    if (isKey) throw new AccountError(`this API key has no account "${wanted}"`, 403);
     const source = envAccountNames(env).find((a) => a.name === wanted)?.source;
-    if (source && source !== "AUTH_TOKEN") return fromApiKey(String(env[source]), wanted);
+    if (source && source !== "AUTH_TOKEN") {
+      return resolved({ api_key: String(env[source]) }, wanted, `env:${wanted}`);
+    }
     // "main" with AUTH_TOKEN set, and "default", use the default order below.
     if (!source && wanted !== "default") throw new AccountError(`unknown account: ${wanted}`, 400);
   }
 
-  if (env.AUTH_TOKEN) {
-    return fromCookies({ auth_token: env.AUTH_TOKEN, ct0: env.CT0, twid: env.TWID }, "main");
+  if (!isKey && env.AUTH_TOKEN) {
+    return resolved({ auth_token: env.AUTH_TOKEN, ct0: env.CT0, twid: env.TWID }, "main", "env:main");
   }
-  if (env.RETTIWT_API_KEY) return fromApiKey(env.RETTIWT_API_KEY, "default");
-  const first = stored.find((a) => a.enabled);
-  if (first) return fromApiKey(first.apiKey, first.name);
-  return fromApiKey(undefined, "guest");
+  if (!isKey && env.RETTIWT_API_KEY) return resolved({ api_key: env.RETTIWT_API_KEY }, "default", "env:default");
+  const first = accounts.find((a) => a.enabled);
+  if (first) return fromStored(first);
+  if (isKey) throw new AccountError("this API key has no enabled account", 403);
+  return { rettiwt: createRettiwt(), label: "guest", accountId: "guest" };
+}
+
+/** Why X no longer accepts the account's session, if that is what the error says. */
+export function sessionProblem(e: unknown): string | undefined {
+  const { status, details } = (e ?? {}) as { status?: number; details?: { code?: number }[] };
+  const codes = Array.isArray(details) ? details.map((d) => d.code) : [];
+  if (codes.includes(326)) return "X locked this account. Unlock it on x.com, then replace its tokens.";
+  if (codes.includes(64)) return "X suspended this account.";
+  // 32: could not authenticate, 89: expired token, 353: ct0 mismatch
+  if (status === 401 || codes.some((c) => c === 32 || c === 89 || c === 353)) {
+    return "X rejected this account's tokens. Replace them with new ones.";
+  }
+  return undefined;
+}
+
+export const errorMessage = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+/** Runs one X call as the caller's account, counting it and tracking the account's health. */
+export async function withAccount<T>(
+  env: Env,
+  ctx: ExecutionContext,
+  principal: Principal,
+  account: string | null | undefined,
+  route: string,
+  call: (r: Rettiwt) => Promise<T>
+): Promise<T> {
+  const { rettiwt, label, accountId } = await resolveAccount(env, principal, account);
+  const record = (ok: boolean, session?: UsageEvent["session"]) =>
+    ctx.waitUntil(
+      Promise.resolve(
+        store(env).record({ keyId: principal.kind === "key" ? principal.id : "master", accountId, route, ok, session })
+      ).catch((e) => console.error("usage not recorded:", e))
+    );
+  try {
+    const result = await call(rettiwt);
+    record(true, { ok: true });
+    return result;
+  } catch (e) {
+    if (e instanceof AccountError) throw e; // refused before reaching X
+    const problem = sessionProblem(e);
+    record(false, problem ? { ok: false, error: problem } : undefined);
+    if (problem) throw new AccountError(`account "${label}": ${problem}`, 502);
+    if ((e as { status?: number })?.status === 429) {
+      throw new AccountError(`account "${label}": X rate limit reached; try again later`, 429);
+    }
+    throw e;
+  }
 }
 
 /**
@@ -225,21 +240,30 @@ export function homeFeed(r: Rettiwt, feed: "recommended" | "followed", count: nu
   return r.user[feed](cursor);
 }
 
-/** Try to fetch the account's own username; never throws. */
-export async function fetchUsername(
+/** Numeric id of a user given by id or username, for calls that only take ids. */
+export async function userId(r: Rettiwt, user: string): Promise<string> {
+  if (/^\d+$/.test(user)) return user;
+  const details = await r.user.details(user);
+  if (!details) throw new AccountError(`user not found: ${user}`, 404);
+  return details.id;
+}
+
+/** Ask X who the account is; never throws. */
+export async function checkAccount(
   apiKey: string
-): Promise<{ username?: string; error?: string }> {
+): Promise<{ username?: string; status: "unknown" | "ok" | "failed"; error: string | null }> {
   try {
-    const r = new Rettiwt({ apiKey: normalizeApiKey({ api_key: apiKey }) });
+    const r = createRettiwt(normalizeApiKey({ api_key: apiKey }));
     const me = await Promise.race([
       r.user.details(),
       new Promise<never>((_, reject) =>
         setTimeout(() => reject(new Error("timeout fetching account name")), 20000)
       ),
     ]);
-    if (me?.userName) return { username: me.userName };
-    return { error: "could not fetch account name (empty response)" };
+    if (me?.userName) return { username: me.userName, status: "ok", error: null };
+    return { status: "unknown", error: "could not fetch account name (empty response)" };
   } catch (e) {
-    return { error: e instanceof Error ? e.message : String(e) };
+    const problem = e instanceof AccountError ? e.message : sessionProblem(e);
+    return { status: problem ? "failed" : "unknown", error: problem ?? errorMessage(e) };
   }
 }
