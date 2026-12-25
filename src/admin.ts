@@ -116,7 +116,7 @@ export async function handleAdmin(req: Request, env: Env, path: string): Promise
         return json({ ...readApiKey(target.apiKey), api_key: target.apiKey });
       case "POST accounts/:id/test": {
         if (!target.apiKey) return json({ username: null, status: "failed", error: target.lastError });
-        const check = await checkAccount(target.apiKey);
+        const check = await checkAccount(target.apiKey, target.username);
         await s.patchAccount(target.id, {
           ...(check.username ? { username: check.username } : {}),
           // A timeout or an X outage says nothing about the tokens.

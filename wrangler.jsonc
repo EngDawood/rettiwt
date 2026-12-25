@@ -16,6 +16,8 @@
     // Dashboard login codes go here. Remove it to log in with WORKER_TOKEN instead.
     "ADMIN_EMAIL": "rettiwt@engdawood.com",
     // Any address on a domain enabled for Cloudflare Email Sending.
-    "LOGIN_FROM": "login@engdawood.com"
+    "LOGIN_FROM": "login@engdawood.com",
+    // Translation and backup reads of posts. It sees the ids of those posts; remove it to turn both off.
+    "FXEMBED_API": "https://api.fxtwitter.com"
   }
 }
