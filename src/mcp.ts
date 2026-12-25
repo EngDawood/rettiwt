@@ -1,32 +1,28 @@
 // MCP endpoint, same pattern as EngDawood mcp-worker (telegram-mcp-worker):
 // @modelcontextprotocol/sdk McpServer + WebStandardStreamableHTTPServerTransport,
-// stateless, fresh server per request, bearer auth (see isMcpAuthorized).
+// stateless, fresh server per request. The caller is already authenticated.
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { z } from "zod";
 import {
-  Env,
+  type Env,
   envAccountNames,
+  errorMessage,
   homeFeed,
-  loadStoredAccounts,
-  maskAccount,
-  resolveAccount,
+  publicAccount,
+  userId,
+  visibleAccounts,
+  withAccount,
 } from "./accounts.js";
-
-/** Token accepted as Bearer / x-api-key / api-key / ?token= (mcp-worker style). */
-export function isMcpAuthorized(request: Request, token: string): boolean {
-  if (request.headers.get("authorization") === `Bearer ${token}`) return true;
-  if (request.headers.get("x-api-key") === token) return true;
-  if (request.headers.get("api-key") === token) return true;
-  if (new URL(request.url).searchParams.get("token") === token) return true;
-  return false;
-}
+import type { Principal } from "./auth.js";
+import { schedulePost, searchFilter } from "./posts.js";
 
 const accountParam = z
   .string()
   .optional()
-  .describe("Account name from the dashboard/env; omit for the default (main) account");
+  .describe("Account name from x_accounts_list; omit for your default account");
 const countParam = z.number().int().min(1).max(100).optional().describe("Items to ask X for (default 20); X may return more or fewer");
+const userParam = z.string().describe("Username or numeric id");
 const cursorParam = z.string().optional().describe("Pagination cursor from a previous response");
 
 function text(data: unknown) {
@@ -40,7 +36,7 @@ function text(data: unknown) {
   };
 }
 
-function buildServer(env: Env): McpServer {
+function buildServer(env: Env, ctx: ExecutionContext, principal: Principal): McpServer {
   const server = new McpServer({ name: "rettiwt", version: "1.0.0" });
 
   const tool = (
@@ -48,21 +44,21 @@ function buildServer(env: Env): McpServer {
     description: string,
     schema: Record<string, z.ZodTypeAny>,
     fn: (args: any, r: any) => Promise<unknown>,
-    write = false
+    write = false,
+    destructive = false
   ) => {
     server.tool(
       name,
       description,
       schema,
-      { readOnlyHint: !write, destructiveHint: false, openWorldHint: true },
+      { readOnlyHint: !write, destructiveHint: destructive, openWorldHint: true },
       async (args: any) => {
         try {
-          const resolved = await resolveAccount(env, args?.account);
-          return text(await fn(args, resolved.rettiwt));
+          return text(await withAccount(env, ctx, principal, args?.account, `mcp ${name}`, (r) => fn(args, r)));
         } catch (e) {
           return {
             content: [
-              { type: "text" as const, text: e instanceof Error ? e.message : String(e) },
+              { type: "text" as const, text: errorMessage(e) },
             ],
             isError: true,
           };
@@ -76,16 +72,12 @@ function buildServer(env: Env): McpServer {
 
   server.tool(
     "x_accounts_list",
-    "List configured X accounts (dashboard + env names, enabled state; never token values).",
-    { account: accountParam },
+    "List the X accounts you can use, the default one first (never token values).",
+    {},
     { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
     async () => {
-      const stored = await loadStoredAccounts(env);
-      return text({
-        dashboard: stored.map(maskAccount),
-        env: envAccountNames(env),
-        kvConfigured: Boolean(env.ACCOUNTS),
-      });
+      const accounts = (await visibleAccounts(env, principal)).map(publicAccount);
+      return text(principal.kind === "admin" ? { accounts, env: envAccountNames(env) } : { accounts });
     }
   );
 
@@ -94,18 +86,47 @@ function buildServer(env: Env): McpServer {
   tool("x_user", "Get an X user profile by username or id.",
     { account: accountParam, username: z.string().describe("Username or numeric id") },
     (a, r) => r.user.details(a.username));
-  tool("x_search", "Search X posts by keywords.",
-    { account: accountParam, query: z.string(), count: countParam, cursor: cursorParam },
-    async (a, r) => listOf(await r.tweet.search({ includeWords: a.query.split(/\s+/) }, a.count ?? 20, a.cursor)));
+  tool("x_search", "Search X posts by words and/or filters. Give query, from, to, mentions or hashtags.",
+    {
+      account: accountParam,
+      query: z.string().optional().describe("Words the post must contain"),
+      from: z.string().optional().describe("Usernames, comma separated"),
+      to: z.string().optional().describe("Replies to these usernames, comma separated"),
+      mentions: z.string().optional().describe("Usernames, comma separated"),
+      hashtags: z.string().optional().describe("Hashtags, comma separated"),
+      since: z.string().optional().describe("ISO date"),
+      until: z.string().optional().describe("ISO date"),
+      lang: z.string().optional().describe("Language code, e.g. ar or en"),
+      min_likes: z.number().int().optional(),
+      min_retweets: z.number().int().optional(),
+      min_replies: z.number().int().optional(),
+      top: z.boolean().optional().describe("Top posts instead of latest"),
+      count: countParam,
+      cursor: cursorParam,
+    },
+    async ({ query, account: _, count, cursor, ...filters }, r) =>
+      listOf(await r.tweet.search(searchFilter({ ...filters, q: query }), count ?? 20, cursor)));
+  tool("x_post_details", "Get one post by id.",
+    { account: accountParam, tweet_id: z.string() },
+    (a, r) => r.tweet.details(a.tweet_id));
+  tool("x_post_replies", "Replies to a post.",
+    { account: accountParam, tweet_id: z.string(), cursor: cursorParam },
+    async (a, r) => listOf(await r.tweet.replies(a.tweet_id, a.cursor)));
   tool("x_home_recommended", "Home timeline, For You feed of the account.",
     { account: accountParam, count: countParam, cursor: cursorParam },
     async (a, r) => listOf(await homeFeed(r, "recommended", a.count ?? 20, a.cursor)));
   tool("x_home_followed", "Home timeline, Following feed of the account.",
     { account: accountParam, count: countParam, cursor: cursorParam },
     async (a, r) => listOf(await homeFeed(r, "followed", a.count ?? 20, a.cursor)));
-  tool("x_timeline", "A user's post timeline by numeric user id.",
-    { account: accountParam, user_id: z.string(), count: countParam, cursor: cursorParam },
-    async (a, r) => listOf(await r.user.timeline(a.user_id, a.count ?? 20, a.cursor)));
+  tool("x_timeline", "A user's posts.",
+    { account: accountParam, user_id: userParam, count: countParam, cursor: cursorParam },
+    async (a, r) => listOf(await r.user.timeline(await userId(r, a.user_id), a.count ?? 20, a.cursor)));
+  tool("x_followers", "Followers of a user.",
+    { account: accountParam, user_id: userParam, count: countParam, cursor: cursorParam },
+    async (a, r) => listOf(await r.user.followers(await userId(r, a.user_id), a.count ?? 20, a.cursor)));
+  tool("x_following", "Accounts a user follows.",
+    { account: accountParam, user_id: userParam, count: countParam, cursor: cursorParam },
+    async (a, r) => listOf(await r.user.following(await userId(r, a.user_id), a.count ?? 20, a.cursor)));
   tool("x_bookmarks", "The account's bookmarked posts.",
     { account: accountParam, count: countParam, cursor: cursorParam },
     async (a, r) => listOf(await r.user.bookmarks(a.count ?? 20, a.cursor)));
@@ -122,37 +143,48 @@ function buildServer(env: Env): McpServer {
     },
     async (a, r) => ({ id: await r.tweet.post({ text: a.text, replyTo: a.reply_to, quote: a.quote }) }),
     true);
+  tool("x_schedule_post", "WRITE: schedule a post for later on the account.",
+    {
+      account: accountParam,
+      text: z.string().describe("Post text"),
+      schedule_for: z.string().describe("ISO date and time with time zone, in the future"),
+    },
+    async (a, r) => ({ id: await schedulePost(r, { text: a.text, scheduleFor: a.schedule_for }) }), true);
+  tool("x_delete_post", "WRITE: permanently delete one of the account's own posts.",
+    { account: accountParam, tweet_id: z.string() },
+    async (a, r) => ({ ok: await r.tweet.unpost(a.tweet_id) }), true, true);
+  tool("x_unlike", "WRITE: remove the account's like from a post.",
+    { account: accountParam, tweet_id: z.string() },
+    async (a, r) => ({ ok: await r.tweet.unlike(a.tweet_id) }), true);
+  tool("x_unretweet", "WRITE: undo a repost of the account.",
+    { account: accountParam, tweet_id: z.string() },
+    async (a, r) => ({ ok: await r.tweet.unretweet(a.tweet_id) }), true);
+  tool("x_bookmark", "WRITE: bookmark a post as the account.",
+    { account: accountParam, tweet_id: z.string() },
+    async (a, r) => ({ ok: await r.tweet.bookmark(a.tweet_id) }), true);
   tool("x_like", "WRITE: like a post as the account.",
     { account: accountParam, tweet_id: z.string() },
     async (a, r) => ({ ok: await r.tweet.like(a.tweet_id) }), true);
   tool("x_retweet", "WRITE: repost a post as the account.",
     { account: accountParam, tweet_id: z.string() },
     async (a, r) => ({ ok: await r.tweet.retweet(a.tweet_id) }), true);
-  tool("x_follow", "WRITE: follow a user (numeric id) as the account.",
-    { account: accountParam, user_id: z.string() },
-    async (a, r) => ({ ok: await r.user.follow(a.user_id) }), true);
-  tool("x_unfollow", "WRITE: unfollow a user (numeric id) as the account.",
-    { account: accountParam, user_id: z.string() },
-    async (a, r) => ({ ok: await r.user.unfollow(a.user_id) }), true);
+  tool("x_follow", "WRITE: follow a user as the account.",
+    { account: accountParam, user_id: userParam },
+    async (a, r) => ({ ok: await r.user.follow(await userId(r, a.user_id)) }), true);
+  tool("x_unfollow", "WRITE: unfollow a user as the account.",
+    { account: accountParam, user_id: userParam },
+    async (a, r) => ({ ok: await r.user.unfollow(await userId(r, a.user_id)) }), true);
 
   return server;
 }
 
-export async function handleMcp(request: Request, env: Env): Promise<Response> {
-  const token = env.RETTIWT_API || env.WORKER_TOKEN;
-  if (!token) {
-    return new Response(
-      JSON.stringify({ error: "server_misconfigured: set RETTIWT_API" }),
-      { status: 500, headers: { "content-type": "application/json" } }
-    );
-  }
-  if (!isMcpAuthorized(request, token)) {
-    return new Response(JSON.stringify({ error: "unauthorized" }), {
-      status: 401,
-      headers: { "content-type": "application/json" },
-    });
-  }
-  const server = buildServer(env);
+export async function handleMcp(
+  request: Request,
+  env: Env,
+  ctx: ExecutionContext,
+  principal: Principal
+): Promise<Response> {
+  const server = buildServer(env, ctx, principal);
   const transport = new WebStandardStreamableHTTPServerTransport({
     sessionIdGenerator: undefined, // stateless
     enableJsonResponse: true,

@@ -1,82 +1,122 @@
 # rettiwt
 
 Rettiwt-API (Rishikant181/Rettiwt-API, MIT) wrapped as a Cloudflare Worker:
-REST routes, a dashboard for managing X accounts/tokens, and an MCP server.
-Search, home feeds (For You / Following), posting, likes, retweets,
-bookmarks, follow/unfollow, DMs, lists, profile updates.
+REST routes, an MCP server, and a dashboard for managing X accounts, API keys
+and usage. Search, home feeds, posting and scheduling, likes, retweets,
+bookmarks, follows, DMs, lists, profile updates.
 Full REST route list at `GET /api`. `count` is what X is asked for; it may
 return more or fewer.
 
+## Tokens
+
+| Token | Gives access to |
+| --- | --- |
+| `RETTIWT_API` (secret) | Everything: every account over REST and MCP, and the management API |
+| API key (`rtw_...`, made in the dashboard) | REST and MCP, only for the accounts assigned to it |
+| Dashboard login | The management API, from the browser that logged in |
+
+Send a token as `Authorization: Bearer <token>` or `x-api-key`. `/mcp` also
+takes `?token=` for clients that cannot send headers; URLs end up in logs, so
+use an API key there, never `RETTIWT_API`.
+
 ## Dashboard
 
-`GET /dashboard` — add accounts (auth_token + ct0 + twid, or a full Rettiwt api
-key / cookie string), enable/disable, rename, replace token, test, delete.
-All three cookies come from the browser dev tools on x.com (Application >
-Cookies); `twid` looks like `u%3D1234567890` and Rettiwt rejects a session
-without it ("Invalid authentication data"). The name is optional: the username is fetched automatically on add.
-Accounts are stored in the `ACCOUNTS` KV namespace (auto-provisioned by
-wrangler from `wrangler.jsonc`; if your wrangler version requires an id,
-create one with `npx wrangler kv namespace create ACCOUNTS` and put its id
-in `wrangler.jsonc`). The dashboard asks for `WORKER_TOKEN` and keeps it in
-`sessionStorage` only. Token values are never returned to the browser.
-Design mirrors EngDawood/freecrawl (shadcn neutral tokens, IBM Plex Sans Arabic).
+`GET /dashboard`. Log in with a one-time code sent to `ADMIN_EMAIL`, or with
+`RETTIWT_API`. A login lasts 7 days. A code works once, for 10 minutes and 5
+attempts, only in the browser that asked for it; at most 10 are sent per hour.
+
+- **Accounts**: add an X account with its `auth_token`, `ct0` and `twid`
+  cookies (browser dev tools > Application > Cookies > https://x.com), or a
+  cookie string / Rettiwt `API_KEY`. Each account gets an API key of its own.
+  Its page shows its tokens, the keys that can use it and its usage. When X
+  rejects the tokens, the account is marked and asks for new ones.
+- **API keys**: create keys for one or more accounts, show, disable,
+  regenerate or delete them.
+- **Usage**: requests per day and endpoint, by key and account, for 90 days.
+
+## Management API
+
+Needs `RETTIWT_API` or a dashboard login.
+
+```
+GET    /api/accounts                POST   /api/accounts {name?, auth_token, ct0, twid} or {name?, api_key}
+GET    /api/accounts/:id            PATCH  /api/accounts/:id {name?, enabled?, auth_token?, ct0?, twid?, api_key?}
+GET    /api/accounts/:id/tokens     POST   /api/accounts/:id/test
+DELETE /api/accounts/:id
+GET    /api/keys                    POST   /api/keys {name, accountIds}
+GET    /api/keys/:id/token          PATCH  /api/keys/:id {name?, enabled?, accountIds?}
+POST   /api/keys/:id/regenerate     DELETE /api/keys/:id
+GET    /api/usage?days=&key=&account=
+```
+
+## Choosing the account
+
+`X-Account` header, `?account=`, or the MCP `account` parameter: a name,
+username or id. Without one:
+
+- an API key uses the first enabled account assigned to it;
+- `RETTIWT_API` uses `AUTH_TOKEN`+`CT0`+`TWID`, then `RETTIWT_API_KEY`, then the
+  first enabled dashboard account, then guest mode (user details only).
 
 ## MCP
 
-`POST /mcp` — stateless Streamable HTTP MCP server (same pattern as
-mcp-worker), tools: `x_accounts_list`, `x_me`, `x_user`, `x_search`,
-`x_home_recommended`, `x_home_followed`, `x_timeline`, `x_bookmarks`,
-`x_dm_inbox`, `x_post`, `x_like`, `x_retweet`, `x_follow`, `x_unfollow`.
-Every tool takes an optional `account` name. Auth: `RETTIWT_API`, accepted as `Authorization: Bearer <token>`,
-`x-api-key`, `api-key`, or `?token=`.
+`POST /mcp`, stateless Streamable HTTP. Tools:
 
-Client config example:
+- Read: `x_accounts_list`, `x_me`, `x_user`, `x_search`, `x_post_details`,
+  `x_post_replies`, `x_home_recommended`, `x_home_followed`, `x_timeline`,
+  `x_followers`, `x_following`, `x_bookmarks`, `x_dm_inbox`
+- Write: `x_post`, `x_schedule_post`, `x_delete_post`, `x_like`, `x_unlike`,
+  `x_retweet`, `x_unretweet`, `x_bookmark`, `x_follow`, `x_unfollow`
 
 ```json
 {
   "mcpServers": {
     "rettiwt": {
       "url": "https://rettiwt.<your-subdomain>.workers.dev/mcp",
-      "headers": { "Authorization": "Bearer <RETTIWT_API>" }
+      "headers": { "Authorization": "Bearer <API key>" }
     }
   }
 }
 ```
 
-## Environment variables / secrets
+## Settings
 
-- `RETTIWT_API` — bearer token controlling the worker: REST + MCP
-  authentication. Required.
-- `WORKER_TOKEN` — dashboard password (falls back to `RETTIWT_API`).
-- `AUTH_TOKEN` + `CT0` + `TWID` — optional X session cookies, all three needed. If `AUTH_TOKEN` is
-  set, it is the MAIN/default account.
-- `RETTIWT_API_KEY`, `RETTIWT_API_KEY_<NAME>` — legacy equivalents; the
-  `<NAME>` form defines a named env account.
+Variables, in `wrangler.jsonc`:
 
-Account resolution per request (`X-Account` header / `?account=` / MCP
-`account` param): named enabled dashboard account ->
-`RETTIWT_API_KEY_<NAME>` -> default: `AUTH_TOKEN`+`CT0`+`TWID` -> `RETTIWT_API_KEY` -> first enabled dashboard account -> guest mode
-(user details only; search/home/post need a session).
+- `ADMIN_EMAIL`: where login codes go. Anyone who can read this mailbox can log
+  in. Without it, the dashboard password is `WORKER_TOKEN`.
+- `LOGIN_FROM`: sender of the codes, on a domain enabled for Cloudflare Email
+  Sending.
+
+Secrets:
+
+- `RETTIWT_API`: the master token. Required.
+- `ENCRYPTION_KEY`: recommended. Encrypts X tokens and API keys in storage
+  (AES-256-GCM); what is already saved gets encrypted too. Keep a copy: without
+  it, X tokens must be entered again and API keys can no longer be shown.
+- `WORKER_TOKEN`: dashboard password, only used without `ADMIN_EMAIL`.
+- `AUTH_TOKEN` + `CT0` + `TWID`, `RETTIWT_API_KEY`, `RETTIWT_API_KEY_<NAME>`:
+  optional X accounts set as secrets. Only `RETTIWT_API` can use them.
 
 ## Deploy
 
 ```
 npx wrangler deploy
 npx wrangler secret put RETTIWT_API
-npx wrangler secret put WORKER_TOKEN
-# optional main account:
-npx wrangler secret put AUTH_TOKEN
-npx wrangler secret put CT0
-npx wrangler secret put TWID
-# or:
-npx wrangler secret put RETTIWT_API
-npx wrangler secret put WORKER_TOKEN
+openssl rand -base64 32 | npx wrangler secret put ENCRYPTION_KEY
 ```
 
-## Security warning
+State lives in the `Store` Durable Object. Accounts saved by older versions in
+the `ACCOUNTS` KV namespace are imported on first use and left there; once the
+dashboard shows them, delete that copy:
 
-Dashboard tokens are X session credentials stored in KV — anyone with
-`RETTIWT_API` can add/replace accounts and call MCP tools; anyone with it
-can act on the accounts (post, like, follow...). Use long random values
-for both, never commit them, and treat a leaked X `auth_token` as a leaked
-password: log out all sessions / change the password to revoke it.
+```
+npx wrangler kv key delete accounts --binding ACCOUNTS --remote
+```
+
+## Security
+
+X tokens are session credentials: whoever has them, or an API key for the
+account, can post, like, follow and read DMs as it. Use long random values,
+never commit them, and treat a leaked `auth_token` as a leaked password: log
+out all sessions on X or change the password to revoke it.
