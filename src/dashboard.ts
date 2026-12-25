@@ -219,7 +219,7 @@ pre{background:var(--muted);border:1px solid var(--border);border-radius:calc(va
           <section data-panel="add" class="hidden">
             <div class="card"><div class="card-content">
               <h2 style="margin:0 0 4px;font-size:16px;font-weight:600">Add account</h2>
-              <p class="desc">Either auth_token + ct0 from your X session cookies, or a full Rettiwt api key / cookie string.
+              <p class="desc">Either auth_token + ct0 + twid from your X session cookies (dev tools &gt; Application &gt; Cookies &gt; https://x.com), or a full Rettiwt api key / cookie string.
               Name is optional: leave it empty and the username is fetched automatically.</p>
               <label class="field" for="fName">Name (optional)</label>
               <input id="fName" type="text" placeholder="e.g. muse">
@@ -227,8 +227,10 @@ pre{background:var(--muted);border:1px solid var(--border);border-radius:calc(va
               <input id="fAuth" type="text" class="mono" autocomplete="off">
               <label class="field" for="fCt0">ct0</label>
               <input id="fCt0" type="text" class="mono" autocomplete="off">
+              <label class="field" for="fTwid">twid</label>
+              <input id="fTwid" type="text" class="mono" autocomplete="off" placeholder="u%3D1234567890">
               <label class="field" for="fKey">Or full api key</label>
-              <input id="fKey" type="text" class="mono" autocomplete="off" placeholder="base64 cookies or auth_token=..; ct0=..">
+              <input id="fKey" type="text" class="mono" autocomplete="off" placeholder="base64 cookies or auth_token=..; ct0=..; twid=..">
               <div class="row" style="margin-top:20px"><button class="btn btn-primary" id="add">Add account</button></div>
             </div></div>
           </section>
@@ -328,10 +330,11 @@ $("add").onclick = async () => {
       name: $("fName").value.trim() || undefined,
       auth_token: $("fAuth").value.trim() || undefined,
       ct0: $("fCt0").value.trim() || undefined,
+      twid: $("fTwid").value.trim() || undefined,
       api_key: $("fKey").value.trim() || undefined }) });
     msg(r.fetchError ? "Account added, but fetching the username failed: " + r.fetchError
                      : "Account added: " + r.account.name, !r.fetchError);
-    $("fName").value = $("fAuth").value = $("fCt0").value = $("fKey").value = "";
+    $("fName").value = $("fAuth").value = $("fCt0").value = $("fTwid").value = $("fKey").value = "";
     await load(); show("accounts");
   } catch (e) { msg(e.message); } finally { $("add").disabled = false; }
 };
@@ -347,7 +350,7 @@ $("accountsWrap").onclick = async (ev) => {
       await api("/api/accounts/" + id, { method: "PATCH", body: JSON.stringify({ name }) }); }
     else if (act === "replace") {
       const auth = prompt("New auth_token (leave empty to enter a full api key):");
-      const body = auth ? { auth_token: auth, ct0: prompt("New ct0:") || undefined }
+      const body = auth ? { auth_token: auth, ct0: prompt("New ct0:") || undefined, twid: prompt("New twid (u%3D...):") || undefined }
                         : { api_key: prompt("Full api key:") || undefined };
       if (!body.auth_token && !body.api_key) return;
       const r = await api("/api/accounts/" + id, { method: "PATCH", body: JSON.stringify(body) });

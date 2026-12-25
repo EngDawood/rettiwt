@@ -2,7 +2,7 @@
 // REST routes + /dashboard (account/token management, KV) + /mcp (MCP server).
 // Secrets: RETTIWT_API = bearer token controlling the worker (REST + MCP),
 // WORKER_TOKEN = dashboard password,
-// AUTH_TOKEN+CT0 = X session of the main account. See README.
+// AUTH_TOKEN+CT0+TWID = X session of the main account. See README.
 import {
   AccountError,
   Env,
