@@ -1,7 +1,7 @@
 // Account storage + resolution for rettiwt worker.
 // Dashboard accounts live in KV (binding ACCOUNTS, key "accounts", JSON array).
 // Secrets: RETTIWT_API = worker admin/bearer token (dashboard, REST, MCP).
-// X account: AUTH_TOKEN+CT0 (main/default when present); dashboard accounts;
+// X account: AUTH_TOKEN+CT0+TWID (main/default when present); dashboard accounts;
 // RETTIWT_API_KEY / RETTIWT_API_KEY_<NAME> legacy X keys.
 import { Rettiwt } from "rettiwt-api";
 
@@ -10,6 +10,7 @@ export interface Env {
   RETTIWT_API_KEY?: string;
   AUTH_TOKEN?: string;
   CT0?: string;
+  TWID?: string;
   WORKER_TOKEN?: string;
   ACCOUNTS?: KVNamespace;
   [key: string]: unknown;
@@ -33,26 +34,57 @@ export class AccountError extends Error {
   }
 }
 
-/** Build a Rettiwt apiKey (base64 cookie string) from user input. */
+/** Parse a cookie header string; values may themselves contain "=". */
+function parseCookies(raw: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const part of raw.split(";")) {
+    const i = part.indexOf("=");
+    if (i > 0) out[part.slice(0, i).trim()] = part.slice(i + 1).trim();
+  }
+  return out;
+}
+
+/** Numeric user id from any form of twid: u%3D123, u=123, "u=123" or 123. */
+function parseTwid(twid: string | undefined): string | undefined {
+  return twid?.trim().match(/^"?(?:u(?:=|%3D))?(\d+)"?$/i)?.[1];
+}
+
+/**
+ * Build a Rettiwt apiKey (base64 cookie string) from user input.
+ * Rettiwt reads the user id from the twid cookie, so all three cookies are
+ * required, and it only matches an unquoted twid when a ";" follows it.
+ */
 export function normalizeApiKey(input: {
   auth_token?: string;
   ct0?: string;
+  twid?: string;
   api_key?: string;
 }): string {
-  const auth = input.auth_token?.trim();
-  const ct0 = input.ct0?.trim();
+  let { auth_token, ct0, twid } = input;
   const key = input.api_key?.trim();
-  if (auth) {
-    const cookies = ct0 ? `auth_token=${auth}; ct0=${ct0}` : `auth_token=${auth}`;
-    return btoa(cookies);
+  if (!auth_token?.trim()) {
+    if (!key) throw new AccountError("provide auth_token + ct0 + twid, or api_key");
+    let raw = key;
+    if (!key.includes("auth_token=")) {
+      try {
+        raw = atob(key);
+      } catch {
+        throw new AccountError("api_key is neither a cookie string nor valid base64");
+      }
+    }
+    ({ auth_token, ct0, twid } = parseCookies(raw));
   }
-  if (key) {
-    // Raw cookie string ("auth_token=..; ct0=..") -> encode; otherwise
-    // assume it is already the base64 api key Rettiwt expects.
-    if (key.includes("=")) return btoa(key);
-    return key;
+  const auth = auth_token?.trim();
+  const csrf = ct0?.trim();
+  const missing = [!auth && "auth_token", !csrf && "ct0", !twid?.trim() && "twid"].filter(Boolean);
+  if (missing.length) {
+    throw new AccountError(
+      `missing X cookie(s): ${missing.join(", ")}. Copy them from the browser dev tools (Application > Cookies > https://x.com)`
+    );
   }
-  throw new AccountError("provide auth_token (+ct0) or api_key");
+  const userId = parseTwid(twid);
+  if (!userId) throw new AccountError("invalid twid: expected u%3D<user id> or the numeric user id");
+  return btoa(`auth_token=${auth};ct0=${csrf};twid=u%3D${userId};`);
 }
 
 export async function loadStoredAccounts(env: Env): Promise<StoredAccount[]> {
@@ -103,18 +135,28 @@ export interface Resolved {
   authenticated: boolean;
 }
 
-function fromApiKey(apiKey: string | undefined, label: string): Resolved {
-  return {
-    rettiwt: new Rettiwt(apiKey ? { apiKey } : undefined),
-    label,
-    authenticated: Boolean(apiKey),
-  };
+function fromApiKey(key: string | undefined, label: string): Resolved {
+  if (!key) return { rettiwt: new Rettiwt(), label, authenticated: false };
+  return fromCookies({ api_key: key }, label);
+}
+
+function fromCookies(input: Parameters<typeof normalizeApiKey>[0], label: string): Resolved {
+  try {
+    return {
+      rettiwt: new Rettiwt({ apiKey: normalizeApiKey(input) }),
+      label,
+      authenticated: true,
+    };
+  } catch (e) {
+    if (e instanceof AccountError) throw new AccountError(`account "${label}": ${e.message}`, e.status);
+    throw e;
+  }
 }
 
 /**
  * Resolution order:
  *  named: enabled dashboard account -> RETTIWT_API_KEY_<NAME> env
- *  default: AUTH_TOKEN+CT0 -> RETTIWT_API_KEY
+ *  default: AUTH_TOKEN+CT0+TWID -> RETTIWT_API_KEY
  *           -> first enabled dashboard account -> guest
  */
 export async function resolveAccount(env: Env, name?: string | null): Promise<Resolved> {
@@ -135,10 +177,7 @@ export async function resolveAccount(env: Env, name?: string | null): Promise<Re
   }
 
   if (env.AUTH_TOKEN) {
-    return fromApiKey(
-      normalizeApiKey({ auth_token: env.AUTH_TOKEN, ct0: env.CT0 }),
-      "main"
-    );
+    return fromCookies({ auth_token: env.AUTH_TOKEN, ct0: env.CT0, twid: env.TWID }, "main");
   }
   if (env.RETTIWT_API_KEY) return fromApiKey(env.RETTIWT_API_KEY, "default");
   const first = stored.find((a) => a.enabled);
@@ -151,7 +190,7 @@ export async function fetchUsername(
   apiKey: string
 ): Promise<{ username?: string; error?: string }> {
   try {
-    const r = new Rettiwt({ apiKey });
+    const r = new Rettiwt({ apiKey: normalizeApiKey({ api_key: apiKey }) });
     const me = await Promise.race([
       r.user.details(),
       new Promise<never>((_, reject) =>

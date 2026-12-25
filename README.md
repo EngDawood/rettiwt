@@ -8,9 +8,11 @@ Full REST route list at `GET /`.
 
 ## Dashboard
 
-`GET /dashboard` — add accounts (auth_token + ct0, or a full Rettiwt api
+`GET /dashboard` — add accounts (auth_token + ct0 + twid, or a full Rettiwt api
 key / cookie string), enable/disable, rename, replace token, test, delete.
-The name is optional: the username is fetched automatically on add.
+All three cookies come from the browser dev tools on x.com (Application >
+Cookies); `twid` looks like `u%3D1234567890` and Rettiwt rejects a session
+without it ("Invalid authentication data"). The name is optional: the username is fetched automatically on add.
 Accounts are stored in the `ACCOUNTS` KV namespace (auto-provisioned by
 wrangler from `wrangler.jsonc`; if your wrangler version requires an id,
 create one with `npx wrangler kv namespace create ACCOUNTS` and put its id
@@ -45,14 +47,14 @@ Client config example:
 - `RETTIWT_API` — bearer token controlling the worker: REST + MCP
   authentication. Required.
 - `WORKER_TOKEN` — dashboard password (falls back to `RETTIWT_API`).
-- `AUTH_TOKEN` + `CT0` — optional X session cookies. If `AUTH_TOKEN` is
+- `AUTH_TOKEN` + `CT0` + `TWID` — optional X session cookies, all three needed. If `AUTH_TOKEN` is
   set, it is the MAIN/default account.
 - `RETTIWT_API_KEY`, `RETTIWT_API_KEY_<NAME>` — legacy equivalents; the
   `<NAME>` form defines a named env account.
 
 Account resolution per request (`X-Account` header / `?account=` / MCP
 `account` param): named enabled dashboard account ->
-`RETTIWT_API_KEY_<NAME>` -> default: `AUTH_TOKEN`+`CT0` -> `RETTIWT_API_KEY` -> first enabled dashboard account -> guest mode
+`RETTIWT_API_KEY_<NAME>` -> default: `AUTH_TOKEN`+`CT0`+`TWID` -> `RETTIWT_API_KEY` -> first enabled dashboard account -> guest mode
 (user details only; search/home/post need a session).
 
 ## Deploy
@@ -64,6 +66,7 @@ npx wrangler secret put WORKER_TOKEN
 # optional main account:
 npx wrangler secret put AUTH_TOKEN
 npx wrangler secret put CT0
+npx wrangler secret put TWID
 # or:
 npx wrangler secret put RETTIWT_API
 npx wrangler secret put WORKER_TOKEN
