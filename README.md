@@ -68,6 +68,12 @@ username or id. Without one:
 - Write: `x_post`, `x_schedule_post`, `x_delete_post`, `x_like`, `x_unlike`,
   `x_retweet`, `x_unretweet`, `x_bookmark`, `x_follow`, `x_unfollow`
 
+Limits when posting, over MCP and REST:
+
+- Posts over 280 characters need X Premium. X's refusal is returned as an error.
+- A scheduled quote can have 256 characters, because the quoted post is added
+  as a link at the end of the text. Replies cannot be scheduled.
+
 ```json
 {
   "mcpServers": {

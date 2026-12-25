@@ -1,7 +1,7 @@
 // rettiwt: Rettiwt-API (Rishikant181/Rettiwt-API, MIT) as a Cloudflare Worker.
 // X routes and /mcp: RETTIWT_API (every account) or an API key (its accounts).
 // /dashboard, /auth and /api: accounts, API keys and usage; see auth.ts for login.
-import type { Rettiwt } from "rettiwt-api";
+import type { INewTweet, Rettiwt } from "rettiwt-api";
 import {
   AccountError,
   type Env,
@@ -16,7 +16,7 @@ import { handleAdmin } from "./admin.js";
 import { authenticate, handleAuth, isManager } from "./auth.js";
 import DASHBOARD_HTML from "./dashboard.html";
 import { handleMcp } from "./mcp.js";
-import { schedulePost, searchFilter } from "./posts.js";
+import { createPost, schedulePost, searchFilter } from "./posts.js";
 
 export { Store } from "./store.js";
 
@@ -49,7 +49,7 @@ const ROUTES = [
   "GET  /tweet/:id  /tweet/:id/replies?cursor=  /tweet/:id/history",
   "GET  /tweet/:id/likers?count=&cursor=  /tweet/:id/retweeters?count=&cursor=",
   "GET  /search?q=&count=&cursor=   filters: from, to, mentions, hashtags (comma lists), since, until, lang, min_likes, min_retweets, min_replies, top=1, links=1, original=1",
-  "POST /post {text, replyTo?, quote?, media?: [{id}]}  /schedule {text, scheduleFor (ISO date), ..}",
+  "POST /post {text, replyTo?, quote?, media?: [{id}]}  /schedule {text, scheduleFor (ISO date), quote?, media?}",
   "POST /upload {base64}  -> media id",
   "POST /media/:id/metadata {altText?, sensitiveWarning?: [adult_content|graphic_violence|other], aiGenerated?}",
   "POST /like/:id /unlike/:id /retweet/:id /unretweet/:id",
@@ -138,7 +138,7 @@ async function handleX(req: Request, url: URL, path: string, r: Rettiwt): Promis
   if (req.method === "POST" && path === "/post") {
     const b = await body();
     if (!b.text) throw new AccountError("text required");
-    return json({ id: await r.tweet.post(b as any) });
+    return json({ id: await createPost(r, b as INewTweet) });
   }
   if (req.method === "POST" && path === "/schedule") return json({ id: await schedulePost(r, await body()) });
   if (req.method === "POST" && path === "/upload") {

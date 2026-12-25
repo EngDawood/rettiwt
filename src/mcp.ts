@@ -15,7 +15,7 @@ import {
   withAccount,
 } from "./accounts.js";
 import type { Principal } from "./auth.js";
-import { schedulePost, searchFilter } from "./posts.js";
+import { createPost, schedulePost, searchFilter } from "./posts.js";
 
 const accountParam = z
   .string()
@@ -141,15 +141,16 @@ function buildServer(env: Env, ctx: ExecutionContext, principal: Principal): Mcp
       reply_to: z.string().optional().describe("Post id to reply to"),
       quote: z.string().optional().describe("Post id to quote"),
     },
-    async (a, r) => ({ id: await r.tweet.post({ text: a.text, replyTo: a.reply_to, quote: a.quote }) }),
+    async (a, r) => ({ id: await createPost(r, { text: a.text, replyTo: a.reply_to, quote: a.quote }) }),
     true);
-  tool("x_schedule_post", "WRITE: schedule a post for later on the account.",
+  tool("x_schedule_post", "WRITE: schedule a post for later on the account. Optionally quote a post id; replies cannot be scheduled.",
     {
       account: accountParam,
       text: z.string().describe("Post text"),
       schedule_for: z.string().describe("ISO date and time with time zone, in the future"),
+      quote: z.string().optional().describe("Post id to quote; the text can then have 256 characters"),
     },
-    async (a, r) => ({ id: await schedulePost(r, { text: a.text, scheduleFor: a.schedule_for }) }), true);
+    async (a, r) => ({ id: await schedulePost(r, { text: a.text, scheduleFor: a.schedule_for, quote: a.quote }) }), true);
   tool("x_delete_post", "WRITE: permanently delete one of the account's own posts.",
     { account: accountParam, tweet_id: z.string() },
     async (a, r) => ({ ok: await r.tweet.unpost(a.tweet_id) }), true, true);
