@@ -2,10 +2,12 @@
 import axios, { type AxiosInstance } from "axios";
 import { Rettiwt } from "rettiwt-api";
 import { describe, expect, test } from "vitest";
-import { normalizeApiKey, ownProfile, readApiKey, sessionProblem } from "../src/accounts.js";
-import { type Env } from "../src/accounts.js";
-import { readPost } from "../src/fxembed.js";
-import { createPost, schedulePost, searchFilter } from "../src/posts.js";
+import { normalizeApiKey, readApiKey } from "../src/accounts/cookies.js";
+import type { Env } from "../src/shared/env.js";
+import { sessionProblem } from "../src/shared/errors.js";
+import { ownProfile } from "../src/x/client.js";
+import { readPost } from "../src/x/fxembed.js";
+import { createPost, schedulePost, searchFilter } from "../src/x/posts.js";
 
 const API_KEY = btoa("auth_token=a=1;ct0=b;twid=u%3D12;");
 
@@ -51,7 +53,7 @@ function fakeX(path: string, data: unknown, id?: string) {
     adapter: async (config) => { sent.push(JSON.parse(config.data)); return { data, status: 200, statusText: "", headers: {}, config }; },
   });
   const publish = async () => { await instance.post(`https://x.test/${path}`, { variables: { text: "t" } }); return id; };
-  return { sent, r: { tweet: { config: { instance }, post: publish, schedule: publish, details: async (q: string) => q === "4" ? { url: "https://x.com/a/status/4" } : undefined } } as unknown as Rettiwt };
+  return { sent, r: { user: { config: { instance } }, tweet: { post: publish, schedule: publish, details: async (q: string) => q === "4" ? { url: "https://x.com/a/status/4" } : undefined } } as unknown as Rettiwt };
 }
 
 describe("posting", () => {
@@ -93,11 +95,11 @@ describe("readPost", () => {
   });
 });
 
-// posts.ts and accounts.ts read a protected field of rettiwt-api. If this
-// fails after an update of the library, those two need to change with it.
+// x/client.ts reads a protected field of rettiwt-api. If this fails after an
+// update of the library, that file needs to change with it.
 test("rettiwt-api still keeps its HTTP client and user id where we read them", async () => {
   const r = new Rettiwt({ apiKey: API_KEY }) as any;
-  expect(r.tweet.config.instance.interceptors.request.use).toBeTypeOf("function");
+  expect(r.user.config.instance.interceptors.request.use).toBeTypeOf("function");
   expect(r.user.config.userId).toBe("12");
   r.user.details = async (name?: string) => { if (!name) throw new Error("by id"); return { id: name === "me" ? "12" : "13" }; };
   expect(await ownProfile(r, "me")).toEqual({ id: "12" });

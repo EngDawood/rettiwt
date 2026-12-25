@@ -1,16 +1,12 @@
 // Management API behind the dashboard: accounts, API keys, usage.
-import {
-  AccountError,
-  checkAccount,
-  type Env,
-  envAccountNames,
-  normalizeApiKey,
-  publicAccount,
-  readApiKey,
-  store,
-} from "./accounts.js";
-import type { ApiKey, StoredAccount } from "./store.js";
+import { envAccountNames, publicAccount } from "../accounts/accounts.js";
+import { normalizeApiKey, readApiKey } from "../accounts/cookies.js";
+import { type Env, store } from "../shared/env.js";
+import { AccountError } from "../shared/errors.js";
+import type { ApiKey, StoredAccount } from "../store/store.js";
+import { checkAccount } from "../x/client.js";
 
+/** Never cached: these answers can hold tokens. */
 const json = (data: unknown, status = 200) =>
   Response.json(data, { status, headers: { "cache-control": "no-store" } });
 

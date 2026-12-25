@@ -4,7 +4,8 @@
 // X cookies and API keys are encrypted with the ENCRYPTION_KEY secret when it is set.
 // RPC drops error classes, so methods return null/undefined instead of throwing.
 import { DurableObject } from "cloudflare:workers";
-import type { Env } from "./accounts.js";
+import type { Env } from "../shared/env.js";
+import { randomCode, randomToken, sha256, Vault } from "./crypto.js";
 
 export type AccountStatus = "unknown" | "ok" | "failed";
 
@@ -57,31 +58,10 @@ const SESSION_TTL = 7 * DAY;
 const USAGE_DAYS = 90;
 const FEED_PAGE_TTL = 15 * MINUTE;
 
-const SEALED = "enc:v1:";
 const UNREADABLE = "The saved tokens cannot be decrypted: ENCRYPTION_KEY was changed or removed. Replace the tokens.";
 
 const dayOf = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 const now = () => new Date().toISOString();
-
-export async function sha256(text: string): Promise<string> {
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
-  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
-}
-
-const toBase64 = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes));
-
-function randomToken(): string {
-  return toBase64(crypto.getRandomValues(new Uint8Array(32))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-}
-
-/** Eight digits: with the limits above, guessing has no realistic chance. */
-function randomCode(): string {
-  const limit = 4_200_000_000; // largest multiple of 1e8 below 2^32, to avoid bias
-  let n: number;
-  do n = crypto.getRandomValues(new Uint32Array(1))[0];
-  while (n >= limit);
-  return String(n % 100_000_000).padStart(8, "0");
-}
 
 const toAccount = (r: any, apiKey: string | null): StoredAccount => ({
   id: r.id,
@@ -133,48 +113,17 @@ export class Store extends DurableObject<Env> {
     return this.ctx.storage.sql.exec(sql, ...args).toArray();
   }
 
-  // ---- encryption (AES-256-GCM) ----
   // Awaiting crypto lets other requests in, so seal before a write and open after
   // a read; never in the middle of a read-change-write.
-
-  private cipherKey?: Promise<CryptoKey>;
-
-  private getCipherKey(): Promise<CryptoKey> | undefined {
-    const secret = this.env.ENCRYPTION_KEY;
-    if (!secret) return undefined;
-    return (this.cipherKey ??= crypto.subtle
-      .digest("SHA-256", new TextEncoder().encode(secret))
-      .then((raw) => crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["encrypt", "decrypt"])));
-  }
-
-  private async seal(text: string): Promise<string> {
-    const key = await this.getCipherKey();
-    if (!key) return text;
-    const iv = crypto.getRandomValues(new Uint8Array(12));
-    const data = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, new TextEncoder().encode(text));
-    return `${SEALED}${toBase64(iv)}.${toBase64(new Uint8Array(data))}`;
-  }
-
-  private async open(stored: string): Promise<string | null> {
-    if (!stored.startsWith(SEALED)) return stored;
-    try {
-      const [iv, data] = stored.slice(SEALED.length).split(".")
-        .map((part) => Uint8Array.from(atob(part), (c) => c.charCodeAt(0)));
-      const key = await this.getCipherKey();
-      if (!key) return null;
-      return new TextDecoder().decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv }, key, data));
-    } catch {
-      return null;
-    }
-  }
+  private vault = new Vault(this.env.ENCRYPTION_KEY);
 
   /** Encrypts what was saved before ENCRYPTION_KEY was set. */
   private async sealStored() {
     if (!this.env.ENCRYPTION_KEY) return;
     for (const [table, column] of [["accounts", "api_key"], ["keys", "token"]]) {
       for (const row of this.run(`SELECT id, ${column} AS value FROM ${table}`)) {
-        if (row.value.startsWith(SEALED)) continue;
-        this.run(`UPDATE ${table} SET ${column} = ? WHERE id = ?`, await this.seal(row.value), row.id);
+        if (Vault.isSealed(row.value)) continue;
+        this.run(`UPDATE ${table} SET ${column} = ? WHERE id = ?`, await this.vault.seal(row.value), row.id);
       }
     }
   }
@@ -202,7 +151,7 @@ export class Store extends DurableObject<Env> {
 
   async accounts(): Promise<StoredAccount[]> {
     const rows = this.run("SELECT * FROM accounts ORDER BY created_at, id");
-    return Promise.all(rows.map(async (r) => toAccount(r, await this.open(r.api_key))));
+    return Promise.all(rows.map(async (r) => toAccount(r, await this.vault.open(r.api_key))));
   }
 
   private async account(id: string): Promise<StoredAccount | null> {
@@ -227,13 +176,13 @@ export class Store extends DurableObject<Env> {
 
   /** Adds the account together with an API key of its own. */
   async addAccount(a: Partial<StoredAccount> & { name: string; apiKey: string }): Promise<StoredAccount> {
-    const [sealed, key] = await Promise.all([this.seal(a.apiKey), this.newToken()]);
+    const [sealed, key] = await Promise.all([this.vault.seal(a.apiKey), this.newToken()]);
     const id = this.ctx.storage.transactionSync(() => this.insertAccount(a, sealed, key));
     return (await this.account(id))!;
   }
 
   async patchAccount(id: string, patch: Partial<StoredAccount>): Promise<StoredAccount | null> {
-    const sealed = patch.apiKey === undefined ? null : await this.seal(patch.apiKey);
+    const sealed = patch.apiKey === undefined ? null : await this.vault.seal(patch.apiKey);
     const [r] = this.run("SELECT * FROM accounts WHERE id = ?", id);
     if (!r) return null;
     this.run(
@@ -273,7 +222,7 @@ export class Store extends DurableObject<Env> {
     return Promise.all(rows.map(async (r) => ({
       id: r.id,
       name: r.name,
-      token: await this.open(r.token),
+      token: await this.vault.open(r.token),
       enabled: Boolean(r.enabled),
       accountIds: links.filter((l) => l.key_id === r.id).map((l) => l.account_id),
       createdAt: r.created_at,
@@ -285,7 +234,7 @@ export class Store extends DurableObject<Env> {
 
   private async newToken() {
     const token = `rtw_${randomToken()}`;
-    return { hash: await sha256(token), sealed: await this.seal(token) };
+    return { hash: await sha256(token), sealed: await this.vault.seal(token) };
   }
 
   private insertKey(name: string, accountIds: string[], token: { hash: string; sealed: string }): string {
@@ -432,7 +381,7 @@ export class Store extends DurableObject<Env> {
     this.run("DELETE FROM sessions WHERE token_hash = ?", await sha256(token));
   }
 
-  // ---- home feed pages, see feed.ts ----
+  // ---- home feed pages, see x/feed.ts ----
 
   async saveFeedPage(owner: string, page: string): Promise<string> {
     const id = crypto.randomUUID();
