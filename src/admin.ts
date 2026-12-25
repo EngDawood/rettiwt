@@ -70,7 +70,8 @@ async function patchAccount(env: Env, target: StoredAccount, b: Record<string, a
     patch.name = name;
   }
   if (typeof b.enabled === "boolean") patch.enabled = b.enabled;
-  if (b.auth_token || b.api_key) {
+  // Any of them, even blank, means new tokens; normalizeApiKey says what is missing.
+  if ([b.auth_token, b.ct0, b.twid, b.api_key].some((v) => v != null)) {
     patch.apiKey = normalizeApiKey(b);
     // API keys point at this account, so it must stay the same X user.
     const before = readApiKey(target.apiKey).twid;
@@ -81,6 +82,9 @@ async function patchAccount(env: Env, target: StoredAccount, b: Record<string, a
     if (check.username) patch.username = check.username;
     patch.status = check.status;
     patch.lastError = fetchError = check.error;
+  }
+  if (!Object.keys(patch).length) {
+    throw new AccountError("nothing to change: provide name, enabled, or auth_token + ct0 + twid");
   }
   const account = await store(env).patchAccount(target.id, patch);
   if (!account) throw notFound("account");

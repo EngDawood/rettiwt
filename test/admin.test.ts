@@ -37,6 +37,19 @@ describe("accounts", () => {
     expect(await w.request("PATCH", path, { auth_token: "x", ct0: "x", twid: "12" })).toMatchObject({ status: 409 });
   });
 
+  test("incomplete tokens are refused, not ignored", async () => {
+    const { id } = await w.addAccount("one", "11");
+    const path = `/api/accounts/${id}`;
+    const incomplete = [{ ct0: "new" }, { twid: "11" }, { ct0: "new", twid: "11" }, { auth_token: "" }, { api_key: "" }];
+    for (const body of incomplete) {
+      expect(await w.request("PATCH", path, body)).toMatchObject({ status: 400, json: { error: "provide auth_token + ct0 + twid, or api_key" } });
+    }
+    expect(await w.request("PATCH", path, { auth_token: "new" })).toMatchObject({ status: 400, json: { error: expect.stringContaining("missing X cookie(s): ct0, twid") } });
+    // What the dashboard sends when its token form is empty.
+    expect(await w.request("PATCH", path, {})).toMatchObject({ status: 400, json: { error: expect.stringContaining("nothing to change") } });
+    expect((await w.request("GET", `${path}/tokens`)).json).toMatchObject({ auth_token: "auth-11", ct0: "csrf-11" });
+  });
+
   test("rename, disable, test, delete", async () => {
     const { id } = await w.addAccount("one", "11");
     const path = `/api/accounts/${id}`;
