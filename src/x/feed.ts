@@ -2,7 +2,9 @@
 // to 80 posts, so the rest of its page is kept for a while and handed out by
 // the following cursors; nothing is skipped or fetched twice.
 import type { Rettiwt } from "rettiwt-api";
-import { AccountError, type Env, type Resolved, store } from "./accounts.js";
+import type { Resolved } from "../accounts/accounts.js";
+import { type Env, store } from "../shared/env.js";
+import { AccountError } from "../shared/errors.js";
 
 const OWN_CURSOR = /^page:([\w-]{36}):(\d+)$/;
 

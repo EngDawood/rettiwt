@@ -1,1 +1,28 @@
-{"name":"rettiwt-worker","private":true,"type":"module","dependencies":{"@modelcontextprotocol/sdk":"^1.32.3","rettiwt-api":"^7.2.1","zod":"^4.6.7"},"devDependencies":{"wrangler":"^4.177.0"},"overrides":{"htmlparser2":"^12.0.0","css-select":"^7.0.0"}}
+{
+  "name": "rettiwt-worker",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc",
+    "build": "wrangler deploy --dry-run --outdir dist",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "rettiwt-api": "^7.2.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261223.1",
+    "@types/node": "^22.20.8",
+    "axios": "^1.23.0",
+    "miniflare": "^5.20261217.1",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2",
+    "wrangler": "^4.177.0"
+  },
+  "overrides": {
+    "htmlparser2": "^12.0.0",
+    "css-select": "^7.0.0"
+  }
+}

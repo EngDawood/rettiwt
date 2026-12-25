@@ -1,9 +1,9 @@
 // Who is calling: the master token (RETTIWT_API), an API key limited to some
 // accounts, or a dashboard session (login code by email).
-import { AccountError, type Env, store } from "./accounts.js";
-import { sha256 } from "./store.js";
-
-export type Principal = { kind: "admin" } | { kind: "key"; id: string; accountIds: string[] };
+import type { Principal } from "../accounts/accounts.js";
+import { type Env, store } from "../shared/env.js";
+import { AccountError } from "../shared/errors.js";
+import { sha256 } from "../store/crypto.js";
 
 const COOKIE = "__Host-rettiwt";
 const SESSION_SECONDS = 7 * 24 * 60 * 60;

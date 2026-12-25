@@ -2,7 +2,8 @@
 // and a backup for when X refuses the account. It is read-only and sees only
 // post ids, never the account. Off when FXEMBED_API is not set.
 import type { ITweet, IUser } from "rettiwt-api";
-import { AccountError, type Env, errorMessage } from "./accounts.js";
+import type { Env } from "../shared/env.js";
+import { AccountError, errorMessage } from "../shared/errors.js";
 
 interface Translation {
   text: string;

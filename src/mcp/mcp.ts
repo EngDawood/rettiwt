@@ -5,20 +5,19 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { z } from "zod";
 import {
-  type Env,
-  type Resolved,
   envAccountNames,
-  errorMessage,
-  ownProfile,
+  type Principal,
   publicAccount,
-  userId,
+  type Resolved,
   visibleAccounts,
   withAccount,
-} from "./accounts.js";
-import type { Principal } from "./auth.js";
-import { homeFeed } from "./feed.js";
-import { readPost } from "./fxembed.js";
-import { createPost, schedulePost, searchFilter } from "./posts.js";
+} from "../accounts/accounts.js";
+import type { Env } from "../shared/env.js";
+import { errorMessage } from "../shared/errors.js";
+import { ownProfile, userId } from "../x/client.js";
+import { homeFeed } from "../x/feed.js";
+import { readPost } from "../x/fxembed.js";
+import { createPost, schedulePost, searchFilter } from "../x/posts.js";
 
 const accountParam = z
   .string()

@@ -132,6 +132,33 @@ Secrets:
 - `AUTH_TOKEN` + `CT0` + `TWID`, `RETTIWT_API_KEY`, `RETTIWT_API_KEY_<NAME>`:
   optional X accounts set as secrets. Only `RETTIWT_API` can use them.
 
+## Development
+
+```
+npm ci
+npm run typecheck
+npm test
+npm run build
+```
+
+| Folder in `src/` | Holds |
+| --- | --- |
+| `index.ts` | Entry point: sends each request to its part |
+| `app/` | The dashboard: plain HTML, CSS and JavaScript, served as static files. Everything in it is public; `_headers` holds its security headers |
+| `accounts/` | X cookies, choosing the account of a request, running calls as it |
+| `auth/` | Tokens, API keys and dashboard login |
+| `admin/` | The management API |
+| `x/` | The REST routes for X, posting, feeds, translation, the rettiwt client |
+| `mcp/` | The MCP server and its tools |
+| `store/` | The Durable Object with all state, and its encryption |
+| `shared/` | Settings, errors and the JSON answer |
+| `stubs/` | Replacements for packages that do not work in Workers |
+
+The tests run the bundled worker locally, with X, FxEmbed and email replaced by
+stand-ins: they need no account and send nothing. `test/mcp-tools.json` is the
+tool list MCP clients see; after changing a tool on purpose, update it with
+`npx vitest run -u`.
+
 ## Deploy
 
 ```

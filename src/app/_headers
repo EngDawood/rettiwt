@@ -1,0 +1,8 @@
+# The page shows secrets: only its own scripts run, and no other site can frame it.
+/dashboard
+  Cache-Control: no-store
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'
+  Referrer-Policy: no-referrer
+
+/*
+  X-Content-Type-Options: nosniff

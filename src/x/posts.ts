@@ -1,7 +1,7 @@
 // Input handling shared by the REST routes and the MCP tools.
-import type { AxiosInstance } from "axios";
 import type { INewTweet, Rettiwt } from "rettiwt-api";
-import { AccountError } from "./accounts.js";
+import { AccountError } from "../shared/errors.js";
+import { httpClient } from "./client.js";
 
 const list = (value: unknown) => {
   const items = String(value ?? "").split(",").map((v) => v.trim().replace(/^[@#]/, "")).filter(Boolean);
@@ -53,7 +53,7 @@ const LONG_POST = 280;
  */
 async function publish(r: Rettiwt, call: () => Promise<string | undefined>, hint = ""): Promise<string> {
   let errors: { code?: number; message?: string }[] = [];
-  axiosOf(r).interceptors.response.use((response) => {
+  httpClient(r).interceptors.response.use((response) => {
     errors = response.data?.errors ?? [];
     return response;
   });
@@ -69,16 +69,13 @@ async function publish(r: Rettiwt, call: () => Promise<string | undefined>, hint
   throw Object.assign(new Error(`X did not accept the post: ${reason}${hint}`), { details: errors });
 }
 
-/** The HTTP client of one Rettiwt instance; instances live for a single call. */
-const axiosOf = (r: Rettiwt) => (r.tweet as unknown as { config: { instance: AxiosInstance } }).config.instance;
-
 /** Publishes a post, reply or quote. */
 export async function createPost(r: Rettiwt, tweet: INewTweet): Promise<string> {
   const long = (tweet.text?.length ?? 0) > LONG_POST;
   if (long) {
     // rettiwt leaves the reply and quote out of long posts, which would then be
     // published on their own. X takes them in the same fields as for short posts.
-    axiosOf(r).interceptors.request.use((config) => {
+    httpClient(r).interceptors.request.use((config) => {
       if (config.url?.endsWith("/CreateNoteTweet")) {
         Object.assign(config.data.variables, {
           reply: tweet.replyTo ? { in_reply_to_tweet_id: tweet.replyTo, exclude_reply_user_ids: [] } : undefined,

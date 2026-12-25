@@ -3,6 +3,8 @@
   "main": "src/index.ts",
   "compatibility_date": "2025-01-01",
   "compatibility_flags": ["nodejs_compat"],
+  // The dashboard. Every file in it is public; app/dashboard.html is /dashboard.
+  "assets": { "directory": "./src/app" },
   "alias": {
     "@xdevplatform/chat-xdk": "./src/stubs/chat-xdk.js",
     "form-data": "./src/stubs/form-data.js"
