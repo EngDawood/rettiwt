@@ -249,7 +249,7 @@ pre{background:var(--muted);border:1px solid var(--border);border-radius:calc(va
           <section data-panel="api" class="hidden">
             <div class="card"><div class="card-content">
               <h2 style="margin:0 0 4px;font-size:16px;font-weight:600">API routes</h2>
-              <p class="desc">REST routes need <code>Authorization: Bearer WORKER_TOKEN</code>.
+              <p class="desc">REST routes need <code>Authorization: Bearer RETTIWT_API</code>.
               Select an account with the <code>X-Account</code> header or <code>?account=</code>.</p>
               <pre id="routes"></pre>
             </div></div>
@@ -293,7 +293,7 @@ $("nav").onclick = (ev) => { const b = ev.target.closest("[data-section]"); if (
 $("newAccount").onclick = () => show("add");
 $("mcpConfig").textContent = JSON.stringify({ mcpServers: { rettiwt: {
   url: location.origin + "/mcp", headers: { Authorization: "Bearer <RETTIWT_API>" } } } }, null, 2);
-fetch("/").then(r => r.json()).then(d => { $("routes").textContent = (d.routes || []).join("\\n"); }).catch(() => {});
+fetch("/api").then(r => r.json()).then(d => { $("routes").textContent = (d.routes || []).join("\\n"); }).catch(() => {});
 
 async function load() {
   const data = await api("/api/accounts");

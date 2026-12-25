@@ -1,1 +1,1 @@
-{"name":"rettiwt","main":"src/index.ts","compatibility_date":"2025-01-01","compatibility_flags":["nodejs_compat"],"alias":{"@xdevplatform/chat-xdk":"./src/stubs/chat-xdk.js"},"kv_namespaces":[{"binding":"ACCOUNTS"}]}
+{"name":"rettiwt","main":"src/index.ts","compatibility_date":"2025-01-01","compatibility_flags":["nodejs_compat"],"alias":{"@xdevplatform/chat-xdk":"./src/stubs/chat-xdk.js","form-data":"./src/stubs/form-data.js"},"kv_namespaces":[{"binding":"ACCOUNTS"}]}

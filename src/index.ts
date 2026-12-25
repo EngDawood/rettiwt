@@ -8,11 +8,14 @@ import {
   Env,
   envAccountNames,
   fetchUsername,
+  homeFeed,
   loadStoredAccounts,
   maskAccount,
   normalizeApiKey,
+  patchStoredAccount,
   resolveAccount,
-  saveStoredAccounts,
+  StoredAccount,
+  updateStoredAccounts,
 } from "./accounts.js";
 import { DASHBOARD_HTML } from "./dashboard.js";
 import { handleMcp } from "./mcp.js";
@@ -23,10 +26,21 @@ const json = (data: unknown, status = 200) =>
     headers: { "content-type": "application/json" },
   });
 
+/** Bytes of a base64 string or data: URL. */
+function decodeBase64(value: string): ArrayBuffer {
+  try {
+    const bin = atob(value.replace(/^data:[^,]*,/, ""));
+    return Uint8Array.from(bin, (c) => c.charCodeAt(0)).buffer;
+  } catch {
+    throw new AccountError("base64 is not valid base64");
+  }
+}
+
 const ROUTES = [
   "GET  /me   (select account: X-Account: <name> header or ?account=<name>)",
   "GET  /user/:idOrUsername",
-  "GET  /user/:id/about | affiliates | followers | following | highlights | media | replies | subscriptions | timeline",
+  "GET  /user/:username/about",
+  "GET  /user/:id/affiliates | followers | following | highlights | media | replies | subscriptions | timeline",
   "GET  /users/search?q=&count=&cursor=",
   "GET  /users/suggestions",
   "GET  /home/recommended?count=&cursor=",
@@ -38,14 +52,14 @@ const ROUTES = [
   "GET  /tweet/:id  /tweet/:id/replies?cursor=  /tweet/:id/history",
   "GET  /tweet/:id/likers?count=&cursor=  /tweet/:id/retweeters?count=&cursor=",
   "GET  /search?q=&count=&cursor=",
-  "POST /post {text, replyTo?, quote?, media?}  /schedule {text, scheduleDate, ..}",
+  "POST /post {text, replyTo?, quote?, media?: [{id}]}  /schedule {text, scheduleFor (ISO date), ..}",
   "POST /upload {base64}  -> media id",
   "POST /like/:id /unlike/:id /retweet/:id /unretweet/:id",
   "POST /bookmark/:id /unbookmark/:id /delete/:id /unschedule/:id",
   "GET  /dm/inbox?cursor=  /dm/conversation/:id?cursor=",
   "DELETE /dm/conversation/:id",
   "GET  /list/:id  /list/:id/members?count=&cursor=  /list/:id/tweets?count=&cursor=",
-  "POST /list {name, description?, private?}  /list/:id/members/:userId",
+  "POST /list {name, description?, isPrivate?}  /list/:id/members/:userId",
   "DELETE /list/:id  /list/:id/members/:userId",
   "POST /list/:id/mute  /list/:id/unmute",
 ];
@@ -62,17 +76,11 @@ export default {
       return Response.redirect(new URL("/dashboard", url).toString(), 302);
     }
     if (path === "/" || path === "/api") {
-      const stored = await loadStoredAccounts(env).catch(() => []);
       return json({
         ok: true,
         service: "rettiwt",
         dashboard: "/dashboard",
         mcp: "/mcp",
-        accounts: {
-          dashboard: stored.map(maskAccount),
-          env: envAccountNames(env),
-          kvConfigured: Boolean(env.ACCOUNTS),
-        },
         routes: ROUTES,
       });
     }
@@ -107,7 +115,7 @@ export default {
           const apiKey = normalizeApiKey(b);
           const fetched = await fetchUsername(apiKey);
           const now = new Date().toISOString();
-          const account = {
+          const account: StoredAccount = {
             id: crypto.randomUUID(),
             name: (b.name?.trim() || fetched.username || "unnamed") as string,
             username: fetched.username,
@@ -116,8 +124,7 @@ export default {
             createdAt: now,
             updatedAt: now,
           };
-          accounts.push(account);
-          await saveStoredAccounts(env, accounts);
+          await updateStoredAccounts(env, (current) => [...current, account]);
           return json({ account: maskAccount(account), fetchError: fetched.error ?? null }, 201);
         }
         const idMatch = path.match(/^\/api\/accounts\/([\w-]+)(\/test)?$/);
@@ -125,30 +132,25 @@ export default {
         if (!target) return json({ error: "account not found" }, 404);
         if (req.method === "POST" && idMatch![2]) {
           const fetched = await fetchUsername(target.apiKey);
-          if (fetched.username) {
-            target.username = fetched.username;
-            target.updatedAt = new Date().toISOString();
-            await saveStoredAccounts(env, accounts);
-          }
+          if (fetched.username) await patchStoredAccount(env, target.id, { username: fetched.username });
           return json({ username: fetched.username ?? null, error: fetched.error ?? null });
         }
         if (req.method === "PATCH") {
           const b = await body();
+          const patch: Partial<StoredAccount> = {};
           let fetchError: string | null = null;
-          if (typeof b.name === "string" && b.name.trim()) target.name = b.name.trim();
-          if (typeof b.enabled === "boolean") target.enabled = b.enabled;
+          if (typeof b.name === "string" && b.name.trim()) patch.name = b.name.trim();
+          if (typeof b.enabled === "boolean") patch.enabled = b.enabled;
           if (b.auth_token || b.api_key) {
-            target.apiKey = normalizeApiKey(b);
-            const fetched = await fetchUsername(target.apiKey);
-            if (fetched.username) target.username = fetched.username;
+            patch.apiKey = normalizeApiKey(b);
+            const fetched = await fetchUsername(patch.apiKey);
+            if (fetched.username) patch.username = fetched.username;
             fetchError = fetched.error ?? null;
           }
-          target.updatedAt = new Date().toISOString();
-          await saveStoredAccounts(env, accounts);
-          return json({ account: maskAccount(target), fetchError });
+          return json({ account: maskAccount(await patchStoredAccount(env, target.id, patch)), fetchError });
         }
         if (req.method === "DELETE") {
-          await saveStoredAccounts(env, accounts.filter((a) => a.id !== target.id));
+          await updateStoredAccounts(env, (current) => current.filter((a) => a.id !== target.id));
           return json({ ok: true });
         }
         return json({ error: "method not allowed" }, 405);
@@ -165,7 +167,8 @@ export default {
       if (e instanceof AccountError) return json({ error: e.message }, e.status);
       throw e;
     }
-    const list = (d: { list: unknown[]; next?: string }) => json({ list: d.list.slice(0, count), next: d.next });
+    // Never trim: "next" continues after everything X sent, so trimmed items would be lost.
+    const list = (d: { list: unknown[]; next?: string }) => json({ list: d.list, next: d.next });
     const ok = (v: unknown) => json(typeof v === "boolean" ? { ok: v } : { ok: true, result: v });
 
     try {
@@ -185,8 +188,8 @@ export default {
         return list(await r.user.search(term, count, cursor));
       }
       if (req.method === "GET" && path === "/users/suggestions") return list(await r.user.suggestions());
-      if (req.method === "GET" && path === "/home/recommended") return list(await r.user.recommended(cursor));
-      if (req.method === "GET" && path === "/home/followed") return list(await r.user.followed(cursor));
+      if (req.method === "GET" && path === "/home/recommended") return list(await homeFeed(r, "recommended", count, cursor));
+      if (req.method === "GET" && path === "/home/followed") return list(await homeFeed(r, "followed", count, cursor));
       if (req.method === "GET" && path === "/bookmarks") return list(await r.user.bookmarks(count, cursor));
       if (req.method === "GET" && path === "/bookmark-folders") return list(await r.user.bookmarkFolders(cursor));
       if (req.method === "GET" && (m = path.match(/^\/bookmark-folders\/([\w-]+)\/tweets$/)))
@@ -219,13 +222,20 @@ export default {
       }
       if (req.method === "POST" && path === "/schedule") {
         const b = await body();
-        if (!b.text || !b.scheduleDate) return json({ error: "text and scheduleDate required" }, 400);
-        return json({ id: await r.tweet.schedule(b as any) });
+        const { scheduleDate, ...tweet } = b; // scheduleDate: old name of scheduleFor
+        const when = b.scheduleFor ?? scheduleDate;
+        if (!b.text || !when) return json({ error: "text and scheduleFor required" }, 400);
+        const scheduleFor = new Date(when);
+        // Written so that an invalid date (NaN) is refused too.
+        if (!(scheduleFor.getTime() > Date.now())) {
+          return json({ error: "scheduleFor must be a valid date in the future" }, 400);
+        }
+        return json({ id: await r.tweet.schedule({ ...tweet, scheduleFor }) });
       }
       if (req.method === "POST" && path === "/upload") {
         const b = await body();
         if (!b.base64) return json({ error: "base64 required" }, 400);
-        return json({ mediaId: await r.tweet.upload(b.base64) });
+        return json({ mediaId: await r.tweet.upload(decodeBase64(b.base64)) });
       }
       if (req.method === "POST" && (m = path.match(/^\/(like|unlike|retweet|unretweet|bookmark|unbookmark|delete|unschedule)\/(\d+)$/))) {
         const fn = { delete: "unpost" }[m[1]] ?? m[1];
@@ -245,7 +255,12 @@ export default {
       if (req.method === "GET" && (m = path.match(/^\/list\/(\d+)$/))) return json(await r.list.details(m[1]));
       if (req.method === "GET" && (m = path.match(/^\/list\/(\d+)\/(members|tweets)$/)))
         return list(await (r.list as any)[m[2]](m[1], count, cursor));
-      if (req.method === "POST" && path === "/list") return json({ id: await r.list.create((await body()) as any) });
+      if (req.method === "POST" && path === "/list") {
+        const b = await body();
+        if (!b.name) return json({ error: "name required" }, 400);
+        const isPrivate = Boolean(b.isPrivate ?? b.private); // private: old name of isPrivate
+        return json({ id: await r.list.create({ name: b.name, description: b.description, isPrivate }) });
+      }
       if (req.method === "DELETE" && (m = path.match(/^\/list\/(\d+)$/))) return ok(await r.list.delete(m[1]));
       if (req.method === "POST" && (m = path.match(/^\/list\/(\d+)\/members\/(\d+)$/)))
         return ok(await r.list.addMember(m[1], m[2]));
@@ -256,7 +271,8 @@ export default {
 
       return json({ error: "not found", routes: ROUTES }, 404);
     } catch (e) {
-      return json({ error: e instanceof Error ? e.message : String(e) }, 502);
+      const status = e instanceof AccountError ? e.status : 502;
+      return json({ error: e instanceof Error ? e.message : String(e) }, status);
     }
   },
 };

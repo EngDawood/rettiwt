@@ -4,7 +4,8 @@ Rettiwt-API (Rishikant181/Rettiwt-API, MIT) wrapped as a Cloudflare Worker:
 REST routes, a dashboard for managing X accounts/tokens, and an MCP server.
 Search, home feeds (For You / Following), posting, likes, retweets,
 bookmarks, follow/unfollow, DMs, lists, profile updates.
-Full REST route list at `GET /`.
+Full REST route list at `GET /api`. `count` is what X is asked for; it may
+return more or fewer.
 
 ## Dashboard
 

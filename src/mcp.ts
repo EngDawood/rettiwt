@@ -7,6 +7,7 @@ import { z } from "zod";
 import {
   Env,
   envAccountNames,
+  homeFeed,
   loadStoredAccounts,
   maskAccount,
   resolveAccount,
@@ -25,7 +26,7 @@ const accountParam = z
   .string()
   .optional()
   .describe("Account name from the dashboard/env; omit for the default (main) account");
-const countParam = z.number().int().min(1).max(100).optional().describe("Max items (default 20)");
+const countParam = z.number().int().min(1).max(100).optional().describe("Items to ask X for (default 20); X may return more or fewer");
 const cursorParam = z.string().optional().describe("Pagination cursor from a previous response");
 
 function text(data: unknown) {
@@ -70,10 +71,8 @@ function buildServer(env: Env): McpServer {
     );
   };
 
-  const listOf = (d: { list: unknown[]; next?: string }, count?: number) => ({
-    list: d.list.slice(0, count ?? 20),
-    next: d.next,
-  });
+  // Never trim: "next" continues after everything X sent, so trimmed items would be lost.
+  const listOf = (d: { list: unknown[]; next?: string }) => ({ list: d.list, next: d.next });
 
   server.tool(
     "x_accounts_list",
@@ -97,19 +96,19 @@ function buildServer(env: Env): McpServer {
     (a, r) => r.user.details(a.username));
   tool("x_search", "Search X posts by keywords.",
     { account: accountParam, query: z.string(), count: countParam, cursor: cursorParam },
-    async (a, r) => listOf(await r.tweet.search({ includeWords: a.query.split(/\s+/) }, a.count ?? 20, a.cursor), a.count));
+    async (a, r) => listOf(await r.tweet.search({ includeWords: a.query.split(/\s+/) }, a.count ?? 20, a.cursor)));
   tool("x_home_recommended", "Home timeline, For You feed of the account.",
     { account: accountParam, count: countParam, cursor: cursorParam },
-    async (a, r) => listOf(await r.user.recommended(a.cursor), a.count));
+    async (a, r) => listOf(await homeFeed(r, "recommended", a.count ?? 20, a.cursor)));
   tool("x_home_followed", "Home timeline, Following feed of the account.",
     { account: accountParam, count: countParam, cursor: cursorParam },
-    async (a, r) => listOf(await r.user.followed(a.cursor), a.count));
+    async (a, r) => listOf(await homeFeed(r, "followed", a.count ?? 20, a.cursor)));
   tool("x_timeline", "A user's post timeline by numeric user id.",
     { account: accountParam, user_id: z.string(), count: countParam, cursor: cursorParam },
-    async (a, r) => listOf(await r.user.timeline(a.user_id, a.count ?? 20, a.cursor), a.count));
+    async (a, r) => listOf(await r.user.timeline(a.user_id, a.count ?? 20, a.cursor)));
   tool("x_bookmarks", "The account's bookmarked posts.",
     { account: accountParam, count: countParam, cursor: cursorParam },
-    async (a, r) => listOf(await r.user.bookmarks(a.count ?? 20, a.cursor), a.count));
+    async (a, r) => listOf(await r.user.bookmarks(a.count ?? 20, a.cursor)));
   tool("x_dm_inbox", "The account's direct-message inbox.",
     { account: accountParam, cursor: cursorParam },
     (a, r) => r.dm.inbox(a.cursor));
