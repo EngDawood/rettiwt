@@ -132,6 +132,20 @@ Secrets:
 - `AUTH_TOKEN` + `CT0` + `TWID`, `RETTIWT_API_KEY`, `RETTIWT_API_KEY_<NAME>`:
   optional X accounts set as secrets. Only `RETTIWT_API` can use them.
 
+## Development
+
+```
+npm ci
+npm run typecheck
+npm test
+npm run build
+```
+
+The tests run the bundled worker locally, with X, FxEmbed and email replaced by
+stand-ins: they need no account and send nothing. `test/mcp-tools.json` is the
+tool list MCP clients see; after changing a tool on purpose, update it with
+`npx vitest run -u`.
+
 ## Deploy
 
 ```

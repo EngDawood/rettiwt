@@ -1,0 +1,757 @@
+[
+  {
+    "name": "x_accounts_list",
+    "description": "List the X accounts you can use, the default one first (never token values).",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {}
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "openWorldHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "x_me",
+    "description": "Get the logged-in account's own profile.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "account": {
+          "description": "Account name from x_accounts_list; omit for your default account",
+          "type": "string"
+        }
+      }
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "openWorldHint": true
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "x_user",
+    "description": "Get an X user profile by username or id.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "account": {
+          "description": "Account name from x_accounts_list; omit for your default account",
+          "type": "string"
+        },
+        "username": {
+          "type": "string",
+          "description": "Username or numeric id"
+        }
+      },
+      "required": [
+        "username"
+      ]
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "openWorldHint": true
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "x_search",
+    "description": "Search X posts by words and/or filters. Give query, from, to, mentions or hashtags.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "account": {
+          "description": "Account name from x_accounts_list; omit for your default account",
+          "type": "string"
+        },
+        "query": {
+          "description": "Words the post must contain",
+          "type": "string"
+        },
+        "from": {
+          "description": "Usernames, comma separated",
+          "type": "string"
+        },
+        "to": {
+          "description": "Replies to these usernames, comma separated",
+          "type": "string"
+        },
+        "mentions": {
+          "description": "Usernames, comma separated",
+          "type": "string"
+        },
+        "hashtags": {
+          "description": "Hashtags, comma separated",
+          "type": "string"
+        },
+        "since": {
+          "description": "ISO date",
+          "type": "string"
+        },
+        "until": {
+          "description": "ISO date",
+          "type": "string"
+        },
+        "lang": {
+          "description": "Language code, e.g. ar or en",
+          "type": "string"
+        },
+        "min_likes": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "min_retweets": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "min_replies": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "top": {
+          "description": "Top posts instead of latest",
+          "type": "boolean"
+        },
+        "count": {
+          "description": "Items to ask X for (default 20); X may return more or fewer",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "cursor": {
+          "description": "Pagination cursor from a previous response",
+          "type": "string"
+        }
+      }
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "openWorldHint": true
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "x_post_details",
+    "description": "Get one post by id, optionally with a translation of it and of the post it quotes. source: \"fxembed\" in the result means X refused the account and a public copy was used.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "account": {
+          "description": "Account name from x_accounts_list; omit for your default account",
+          "type": "string"
+        },
+        "tweet_id": {
+          "type": "string"
+        },
+        "translate_to": {
+          "description": "Language code to translate to, e.g. ar",
+          "type": "string"
+        }
+      },
+      "required": [
+        "tweet_id"
+      ]
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "openWorldHint": true
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "x_post_replies",
+    "description": "Replies to a post.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "account": {
+          "description": "Account name from x_accounts_list; omit for your default account",
+          "type": "string"
+        },
+        "tweet_id": {
+          "type": "string"
+        },
+        "cursor": {
+          "description": "Pagination cursor from a previous response",
+          "type": "string"
+        }
+      },
+      "required": [
+        "tweet_id"
+      ]
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "openWorldHint": true
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "x_home_recommended",
+    "description": "Home timeline, For You feed of the account.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "account": {
+          "description": "Account name from x_accounts_list; omit for your default account",
+          "type": "string"
+        },
+        "count": {
+          "description": "Items to ask X for (default 20); X may return more or fewer",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "cursor": {
+          "description": "Pagination cursor from a previous response",
+          "type": "string"
+        }
+      }
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "openWorldHint": true
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "x_home_followed",
+    "description": "Home timeline, Following feed of the account.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "account": {
+          "description": "Account name from x_accounts_list; omit for your default account",
+          "type": "string"
+        },
+        "count": {
+          "description": "Items to ask X for (default 20); X may return more or fewer",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "cursor": {
+          "description": "Pagination cursor from a previous response",
+          "type": "string"
+        }
+      }
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "openWorldHint": true
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "x_timeline",
+    "description": "A user's posts.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "account": {
+          "description": "Account name from x_accounts_list; omit for your default account",
+          "type": "string"
+        },
+        "user_id": {
+          "type": "string",
+          "description": "Username or numeric id"
+        },
+        "count": {
+          "description": "Items to ask X for (default 20); X may return more or fewer",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "cursor": {
+          "description": "Pagination cursor from a previous response",
+          "type": "string"
+        }
+      },
+      "required": [
+        "user_id"
+      ]
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "openWorldHint": true
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "x_followers",
+    "description": "Followers of a user.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "account": {
+          "description": "Account name from x_accounts_list; omit for your default account",
+          "type": "string"
+        },
+        "user_id": {
+          "type": "string",
+          "description": "Username or numeric id"
+        },
+        "count": {
+          "description": "Items to ask X for (default 20); X may return more or fewer",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "cursor": {
+          "description": "Pagination cursor from a previous response",
+          "type": "string"
+        }
+      },
+      "required": [
+        "user_id"
+      ]
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "openWorldHint": true
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "x_following",
+    "description": "Accounts a user follows.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "account": {
+          "description": "Account name from x_accounts_list; omit for your default account",
+          "type": "string"
+        },
+        "user_id": {
+          "type": "string",
+          "description": "Username or numeric id"
+        },
+        "count": {
+          "description": "Items to ask X for (default 20); X may return more or fewer",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "cursor": {
+          "description": "Pagination cursor from a previous response",
+          "type": "string"
+        }
+      },
+      "required": [
+        "user_id"
+      ]
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "openWorldHint": true
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "x_bookmarks",
+    "description": "The account's bookmarked posts.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "account": {
+          "description": "Account name from x_accounts_list; omit for your default account",
+          "type": "string"
+        },
+        "count": {
+          "description": "Items to ask X for (default 20); X may return more or fewer",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "cursor": {
+          "description": "Pagination cursor from a previous response",
+          "type": "string"
+        }
+      }
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "openWorldHint": true
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "x_dm_inbox",
+    "description": "The account's direct-message inbox.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "account": {
+          "description": "Account name from x_accounts_list; omit for your default account",
+          "type": "string"
+        },
+        "cursor": {
+          "description": "Pagination cursor from a previous response",
+          "type": "string"
+        }
+      }
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "openWorldHint": true
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "x_post",
+    "description": "WRITE: publish a post on the account. Optionally reply to or quote a post id.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "account": {
+          "description": "Account name from x_accounts_list; omit for your default account",
+          "type": "string"
+        },
+        "text": {
+          "type": "string",
+          "description": "Post text"
+        },
+        "reply_to": {
+          "description": "Post id to reply to",
+          "type": "string"
+        },
+        "quote": {
+          "description": "Post id to quote",
+          "type": "string"
+        }
+      },
+      "required": [
+        "text"
+      ]
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "openWorldHint": true
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "x_schedule_post",
+    "description": "WRITE: schedule a post for later on the account. Optionally quote a post id; replies cannot be scheduled.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "account": {
+          "description": "Account name from x_accounts_list; omit for your default account",
+          "type": "string"
+        },
+        "text": {
+          "type": "string",
+          "description": "Post text"
+        },
+        "schedule_for": {
+          "type": "string",
+          "description": "ISO date and time with time zone, in the future"
+        },
+        "quote": {
+          "description": "Post id to quote; the text can then have 256 characters",
+          "type": "string"
+        }
+      },
+      "required": [
+        "text",
+        "schedule_for"
+      ]
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "openWorldHint": true
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "x_delete_post",
+    "description": "WRITE: permanently delete one of the account's own posts.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "account": {
+          "description": "Account name from x_accounts_list; omit for your default account",
+          "type": "string"
+        },
+        "tweet_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "tweet_id"
+      ]
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "openWorldHint": true
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "x_unlike",
+    "description": "WRITE: remove the account's like from a post.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "account": {
+          "description": "Account name from x_accounts_list; omit for your default account",
+          "type": "string"
+        },
+        "tweet_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "tweet_id"
+      ]
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "openWorldHint": true
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "x_unretweet",
+    "description": "WRITE: undo a repost of the account.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "account": {
+          "description": "Account name from x_accounts_list; omit for your default account",
+          "type": "string"
+        },
+        "tweet_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "tweet_id"
+      ]
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "openWorldHint": true
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "x_bookmark",
+    "description": "WRITE: bookmark a post as the account.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "account": {
+          "description": "Account name from x_accounts_list; omit for your default account",
+          "type": "string"
+        },
+        "tweet_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "tweet_id"
+      ]
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "openWorldHint": true
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "x_like",
+    "description": "WRITE: like a post as the account.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "account": {
+          "description": "Account name from x_accounts_list; omit for your default account",
+          "type": "string"
+        },
+        "tweet_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "tweet_id"
+      ]
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "openWorldHint": true
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "x_retweet",
+    "description": "WRITE: repost a post as the account.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "account": {
+          "description": "Account name from x_accounts_list; omit for your default account",
+          "type": "string"
+        },
+        "tweet_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "tweet_id"
+      ]
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "openWorldHint": true
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "x_follow",
+    "description": "WRITE: follow a user as the account.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "account": {
+          "description": "Account name from x_accounts_list; omit for your default account",
+          "type": "string"
+        },
+        "user_id": {
+          "type": "string",
+          "description": "Username or numeric id"
+        }
+      },
+      "required": [
+        "user_id"
+      ]
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "openWorldHint": true
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "x_unfollow",
+    "description": "WRITE: unfollow a user as the account.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "account": {
+          "description": "Account name from x_accounts_list; omit for your default account",
+          "type": "string"
+        },
+        "user_id": {
+          "type": "string",
+          "description": "Username or numeric id"
+        }
+      },
+      "required": [
+        "user_id"
+      ]
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "openWorldHint": true
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  }
+]
