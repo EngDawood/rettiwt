@@ -58,7 +58,10 @@ export default {
     const count = Math.min(Number(q.get("count") ?? 20) || 20, 100);
     const cursor = q.get("cursor") ?? undefined;
 
-    if (path === "/") {
+    if (path === "/" && req.method === "GET" && q.get("format") !== "json") {
+      return Response.redirect(new URL("/dashboard", url).toString(), 302);
+    }
+    if (path === "/" || path === "/api") {
       const stored = await loadStoredAccounts(env).catch(() => []);
       return json({
         ok: true,
